@@ -8,6 +8,13 @@ export USER=root
 export DEBIAN_FRONTEND=noninteractive
 export LANG=C.UTF-8
 
+# No init system runs in a PRoot session. Avoid service startup during apt.
+printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d
+chmod 755 /usr/sbin/policy-rc.d
+mkdir -p /tmp /var/tmp
+chmod 1777 /tmp /var/tmp
+dpkg --configure -a || apt-get -f install -y
+
 echo "[bootstrap] Mise à jour des listes de paquets..."
 apt-get update
 

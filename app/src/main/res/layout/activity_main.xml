@@ -23,6 +23,8 @@
             android:text="@string/install_ubuntu"
             android:textSize="12sp"
             android:textAllCaps="false"
+            android:letterSpacing="0"
+            android:maxLines="1"
             android:minWidth="0dp"
             android:paddingStart="4dp"
             android:paddingEnd="4dp" />
@@ -37,6 +39,8 @@
             android:text="@string/start_plasma"
             android:textSize="12sp"
             android:textAllCaps="false"
+            android:letterSpacing="0"
+            android:maxLines="1"
             android:minWidth="0dp"
             android:paddingStart="4dp"
             android:paddingEnd="4dp" />
@@ -51,6 +55,8 @@
             android:text="@string/stop_session"
             android:textSize="12sp"
             android:textAllCaps="false"
+            android:letterSpacing="0"
+            android:maxLines="1"
             android:minWidth="0dp"
             android:paddingStart="4dp"
             android:paddingEnd="4dp" />
@@ -63,6 +69,8 @@
             android:text="@string/show_log"
             android:textSize="12sp"
             android:textAllCaps="false"
+            android:letterSpacing="0"
+            android:maxLines="1"
             android:minWidth="0dp"
             android:paddingStart="4dp"
             android:paddingEnd="4dp" />
