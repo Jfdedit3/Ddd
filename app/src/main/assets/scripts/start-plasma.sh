@@ -31,40 +31,78 @@ fi
 
 WIDTH="${1:-1280}"
 HEIGHT="${2:-720}"
-export DISPLAY=:1 XDG_RUNTIME_DIR=/tmp/xdg XDG_CURRENT_DESKTOP=KDE
+SESSION="${3:?Identifiant de session manquant}"
+[[ "$SESSION" =~ ^[a-f0-9]{12}$ ]] || exit 1
+FB="/tmp/ddd-sdl-$SESSION"
+export XDG_RUNTIME_DIR="$FB/xdg" XDG_CURRENT_DESKTOP=KDE
 export QT_X11_NO_MITSHM=1 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
 export KWIN_COMPOSE=Q
-FB=/tmp/ddd-sdl
 mkdir -p "$FB" "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 700 "$FB" "$XDG_RUNTIME_DIR"
-rm -f "$FB/input.ready" "$FB/Xvfb_screen0" /tmp/.X1-lock /tmp/.X11-unix/X1
 export XAUTHORITY="$FB/Xauthority"
 touch "$XAUTHORITY"
 chmod 600 "$XAUTHORITY"
-xauth -f "$XAUTHORITY" add "$DISPLAY" . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
-XP= IP= PP=
+XP= IP= PP= WP=
 cleanup() {
+    trap - EXIT
     rm -f "$FB/input.ready"
-    for p in "$PP" "$IP" "$XP"; do
-        if [ -n "$p" ]; then kill "$p" 2>/dev/null || true; fi
+    for p in "$WP" "$PP" "$IP" "$XP"; do
+        if [ -n "$p" ]; then kill -TERM "$p" 2>/dev/null || true; fi
     done
+    for p in "$WP" "$PP" "$IP" "$XP"; do
+        if [ -n "$p" ]; then wait "$p" 2>/dev/null || true; fi
+    done
+    echo "[SDL] Session terminée."
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-echo "[SDL] Xvfb $WIDTH x $HEIGHT, framebuffer mmap."
-Xvfb "$DISPLAY" -screen 0 "${WIDTH}x${HEIGHT}x24" -fbdir "$FB" -nolisten tcp -auth "$XAUTHORITY" +extension XTEST &
-XP=$!
-for i in $(seq 1 30); do
-    if xdpyinfo >/dev/null 2>&1 && [ -s "$FB/Xvfb_screen0" ]; then break; fi
-    kill -0 "$XP" || exit 1
-    sleep 1
+
+# Each attempt uses a new display number. Do not unlink another X server's
+# lock or socket: Android abstract Unix sockets can outlive a previous session.
+READY=0
+for attempt in $(seq 1 8); do
+    NUMBER=$((100 + RANDOM % 900))
+    export DISPLAY=":$NUMBER"
+    if [ -e "/tmp/.X$NUMBER-lock" ] || [ -S "/tmp/.X11-unix/X$NUMBER" ]; then
+        continue
+    fi
+    xauth -f "$XAUTHORITY" add "$DISPLAY" . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+    rm -f "$FB/Xvfb_screen0"
+    echo "[SDL] Essai Xvfb $DISPLAY ($WIDTH x $HEIGHT)."
+    Xvfb "$DISPLAY" -screen 0 "${WIDTH}x${HEIGHT}x24" -fbdir "$FB" -nolisten tcp -auth "$XAUTHORITY" +extension XTEST >"$FB/xvfb.log" 2>&1 &
+    XP=$!
+    for tick in $(seq 1 30); do
+        if [ -e "$FB/stop.request" ]; then exit 0; fi
+        if ! kill -0 "$XP" 2>/dev/null; then break; fi
+        if [ -s "$FB/Xvfb_screen0" ] && timeout 2 xdpyinfo >/dev/null 2>&1; then
+            READY=1
+            break
+        fi
+        sleep 0.3
+    done
+    if [ "$READY" = 1 ]; then break; fi
+    cat "$FB/xvfb.log"
+    kill -TERM "$XP" 2>/dev/null || true
+    wait "$XP" 2>/dev/null || true
+    XP=
+    echo "[SDL] Affichage indisponible, nouvel essai."
 done
-xdpyinfo >/dev/null 2>&1
-test -s "$FB/Xvfb_screen0"
+if [ "$READY" != 1 ]; then
+    echo "[SDL] Aucun affichage X11 disponible."
+    exit 1
+fi
+echo "[SDL] Affichage $DISPLAY prêt."
 python3 /root/sdl-input.py "$FB" &
 IP=$!
-echo "[SDL] Démarrage du bureau Plasma X11."
 dbus-run-session -- startplasma-x11 &
 PP=$!
-# Stop the session when any required process exits.
-wait -n "$XP" "$IP" "$PP"
+# Explicit graceful shutdown request from Android.
+(
+    while [ ! -e "$FB/stop.request" ]; do sleep 0.25; done
+) &
+WP=$!
+wait -n "$XP" "$IP" "$PP" "$WP" || true
+if [ ! -e "$FB/stop.request" ]; then
+    echo "[SDL] Un composant de la session s'est arrêté."
+    exit 1
+fi

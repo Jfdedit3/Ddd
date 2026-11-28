@@ -2,6 +2,7 @@ package com.ddd.ubuplasma
 
 import android.content.Context
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -41,13 +42,15 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
     var currentProcess: Process? = null
         private set
 
+    @Volatile private var stopRequest: File? = null
+
     val isRunning: Boolean
         get() = currentProcess?.isAlive == true
 
     fun checkDesktopArgs(): List<String> = args("command -v startplasma-x11 && command -v Xvfb && command -v python3 && command -v dbus-run-session && python3 -c 'import ctypes; ctypes.CDLL(\"libXtst.so.6\")'")
 
-    fun startPlasmaArgs(width: Int, height: Int): List<String> =
-        args("bash /root/start-plasma.sh $width $height 2>&1")
+    fun startPlasmaArgs(width: Int, height: Int, sessionId: String): List<String> =
+        args("bash /root/start-plasma.sh $width $height $sessionId 2>&1")
 
     private fun args(command: String): List<String> {
         if (!prootBin.exists()) {
@@ -81,10 +84,11 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
     }
 
     /** Démarre la commande donnée et redirige sa sortie vers le journal. */
-    fun launch(args: List<String>, onExit: (Int) -> Unit): Process {
+    fun launch(args: List<String>, request: File? = null, onExit: (Int) -> Unit): Process {
         stop()
         log("\$ ${args.joinToString(" ")}")
         val process = builder(args).start()
+        stopRequest = request
         currentProcess = process
 
         thread(name = "proot-output") {
@@ -99,11 +103,23 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
         return process
     }
 
+    @Synchronized
     fun stop() {
         val process = currentProcess ?: return
+        val request = stopRequest
+        if (process.isAlive && request != null) {
+            runCatching { request.parentFile?.mkdirs(); request.writeText("stop") }
+            runCatching { process.waitFor(6, TimeUnit.SECONDS) }
+        }
+        if (process.isAlive) {
+            runCatching { process.destroy() }
+            runCatching { process.waitFor(2, TimeUnit.SECONDS) }
+        }
+        if (process.isAlive) {
+            runCatching { process.destroyForcibly() }
+            runCatching { process.waitFor(2, TimeUnit.SECONDS) }
+        }
         currentProcess = null
-        runCatching { process.destroy() }
-        Thread.sleep(200)
-        if (process.isAlive) runCatching { process.destroyForcibly() }
+        stopRequest = null
     }
 }

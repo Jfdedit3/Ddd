@@ -14,6 +14,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
+import kotlin.concurrent.thread
 
 class MainActivity : AppCompatActivity() {
     private lateinit var installer: RootfsInstaller
@@ -25,7 +27,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnStop: Button
     private var busy = false
     private val logBuffer = StringBuilder()
-    private val frameDir get() = File(installer.rootfsDir, "tmp/ddd-sdl")
+    private var sessionId = ""
+    private val frameDir get() = File(installer.rootfsDir, "tmp/ddd-sdl-$sessionId")
     private val framebuffer get() = File(frameDir, "Xvfb_screen0")
     private val readyFile get() = File(frameDir, "input.ready")
 
@@ -45,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         btnStop.setOnClickListener { stopSession() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { logScroll.fullScroll(android.view.View.FOCUS_DOWN) }
         updateButtons()
-        appendLog("Ubuntu Plasma 1.6.2 — jusqu'à 64 connexions parallèles, image préinstallée, sans installation APT.")
+        appendLog("Ubuntu Plasma 1.6.3 — jusqu'à 64 connexions parallèles, image préinstallée, sans installation APT.")
     }
 
     private fun updateButtons() {
@@ -87,10 +90,11 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 if (!session.isRunning) {
+                    sessionId = UUID.randomUUID().toString().replace("-", "").take(12)
                     withContext(Dispatchers.IO) {
                         installer.copyScripts()
-                        readyFile.delete()
-                        session.launch(session.startPlasmaArgs(1280, 720)) {
+                        check(frameDir.mkdirs() || frameDir.isDirectory)
+                        session.launch(session.startPlasmaArgs(1280, 720, sessionId), File(frameDir, "stop.request")) {
                             runOnUiThread { if (!isDestroyed) updateButtons() }
                         }
                     }
@@ -151,7 +155,7 @@ class MainActivity : AppCompatActivity() {
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     override fun onDestroy() {
-        session.stop()
+        thread(name = "plasma-shutdown") { session.stop() }
         super.onDestroy()
     }
 }
