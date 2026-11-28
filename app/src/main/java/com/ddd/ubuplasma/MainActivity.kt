@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity() {
         btnStop.setOnClickListener { stopSession() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { logScroll.fullScroll(android.view.View.FOCUS_DOWN) }
         updateButtons()
-        appendLog("Ubuntu Plasma 1.4 — affichage SDL2 natif. Installer ou mettre à niveau les composants, puis Lancer.")
+        appendLog("Ubuntu Plasma 1.5 — image préinstallée. Téléchargement + extraction, sans installation APT.")
     }
 
     private fun updateButtons() {
@@ -62,9 +62,9 @@ class MainActivity : AppCompatActivity() {
             try {
                 withContext(Dispatchers.IO) { session.verifyRuntime() }
                 installer.install()
-                appendLog("Installation de KDE Plasma, Xvfb et SDL…")
+                appendLog("Vérification du système préinstallé…")
                 withContext(Dispatchers.IO) {
-                    val process = session.launch(session.bootstrapArgs()) { }
+                    val process = session.launch(session.checkDesktopArgs()) { }
                     val code = process.waitFor()
                     check(code == 0) { "Installation échouée (code $code). Consulte le journal." }
                     installer.markPlasmaInstalled()

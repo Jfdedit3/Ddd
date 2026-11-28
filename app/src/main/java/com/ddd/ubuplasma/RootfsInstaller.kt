@@ -6,7 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import java.util.zip.GZIPInputStream
+import java.security.MessageDigest
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -26,8 +27,8 @@ class RootfsInstaller(
 
     companion object {
         private const val ROOTFS_URL =
-            "https://cloud-images.ubuntu.com/releases/22.04/release/ubuntu-22.04-server-cloudimg-arm64-root.tar.xz"
-        private const val BUFFER_SIZE = 64 * 1024
+            "https://github.com/Jfdedit3/Ddd/releases/download/rootfs-sdl-jammy-v1/ubuntu-plasma-arm64.tar.gz"
+        private const val BUFFER_SIZE = 512 * 1024
     }
 
     val rootfsDir: File get() = File(context.filesDir, "ubuntu")
@@ -43,90 +44,158 @@ class RootfsInstaller(
     fun markPlasmaInstalled() { plasmaMarker.writeText("ok\n") }
 
     suspend fun install() = withContext(Dispatchers.IO) {
-        if (hasRootfs) {
+        if (isInstalled || (hasRootfs && File(rootfsDir, ".ddd-prebuilt-v1").isFile)) {
             copyScripts()
-            log("Rootfs existant réutilisé.")
+            log("Ubuntu + Plasma déjà préparés : aucun téléchargement.")
             return@withContext
         }
         val archive = download()
+        val stage = File(context.filesDir, "ubuntu-installing")
         try {
-            log("Extraction du rootfs dans ${rootfsDir.absolutePath}…")
-            extract(archive)
-            writeEtcFiles()
-            copyScripts()
-            check(File(rootfsDir, "usr/bin/bash").isFile) { "Rootfs incomplet : bash absent" }
-            rootfsMarker.writeText("ok\n")
+            log("Extraction d'Ubuntu + KDE Plasma préinstallés…")
+            extract(archive, stage)
+            writeEtcFiles(stage)
+            copyScripts(stage)
+            for (name in listOf("usr/bin/bash", "usr/bin/startplasma-x11", "usr/bin/Xvfb", "usr/bin/python3")) {
+                check(File(stage, name).isFile) { "Image incomplète : $name" }
+            }
+            File(stage, ".rootfs-v2").writeText("ok\n")
+            File(stage, ".ddd-prebuilt-v1").writeText("ok\n")
+            // Preserve any previous Ubuntu files instead of deleting user data.
+            val backup = if (rootfsDir.exists()) File(context.filesDir, "ubuntu-backup-" + System.currentTimeMillis()) else null
+            if (backup != null) check(rootfsDir.renameTo(backup)) { "Impossible de sauvegarder l'ancien Ubuntu" }
+            if (!stage.renameTo(rootfsDir)) {
+                if (backup != null) backup.renameTo(rootfsDir)
+                error("Impossible d'activer le nouveau rootfs")
+            }
+            if (backup != null) log("Ancien Ubuntu conservé : ${backup.name}")
             archive.delete()
-            log("Rootfs Ubuntu installé.")
+            log("Ubuntu + Plasma prêts. Aucun apt install nécessaire.")
         } catch (e: Exception) {
-            log("Archive conservée pour la prochaine tentative : ${archive.length() / (1024 * 1024)} Mo.")
+            log("Archive conservée pour réessayer : ${archive.length() / (1024 * 1024)} Mo.")
             throw e
         }
     }
 
-    private fun download(): File {
-        // A completed archive is kept until extraction has succeeded.
-        val destination = File(context.filesDir, "ubuntu-rootfs.tar.xz")
-        if (destination.isFile && destination.length() > 0) {
-            log("Archive Ubuntu déjà téléchargée : ${destination.length() / (1024 * 1024)} Mo.")
-            return destination
+    private fun checksum(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(BUFFER_SIZE).use { input ->
+            val buffer = ByteArray(BUFFER_SIZE)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
         }
-        val partial = File(context.filesDir, "ubuntu-rootfs.tar.xz.part")
-        val connection = URL(ROOTFS_URL).openConnection() as HttpURLConnection
-        connection.connectTimeout = 30_000
-        connection.readTimeout = 60_000
-        connection.instanceFollowRedirects = true
-        connection.setRequestProperty("Accept-Encoding", "identity")
-        log("Téléchargement du rootfs Ubuntu ARM64…")
+        return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+
+    private fun expectedChecksum(): String {
+        val connection = URL("$ROOTFS_URL.sha256").openConnection() as HttpURLConnection
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
         try {
-            connection.connect()
-            val code = connection.responseCode
-            if (code != 200) throw IOException("Téléchargement échoué (HTTP $code)")
-            val total = connection.contentLengthLong
-            var copied = 0L
-            var lastReport = 0L
-            connection.inputStream.use { input ->
-                FileOutputStream(partial).use { output ->
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        copied += read
-                        if (copied - lastReport >= 8L * 1024 * 1024) {
-                            lastReport = copied
-                            log(if (total > 0) "  ${copied / (1024 * 1024)} Mo / ${total / (1024 * 1024)} Mo" else "  ${copied / (1024 * 1024)} Mo")
+            if (connection.responseCode != 200) throw IOException("Image préinstallée pas encore publiée (HTTP ${connection.responseCode}). Consulte GitHub Actions.")
+            val value = connection.inputStream.bufferedReader().use { it.readLine().orEmpty().trim().substringBefore(' ') }
+            check(value.matches(Regex("[0-9a-fA-F]{64}"))) { "Empreinte SHA-256 invalide" }
+            return value.lowercase()
+        } finally { connection.disconnect() }
+    }
+
+    private fun download(): File {
+        val destination = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz")
+        val partial = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part")
+        val partialHash = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part.sha256")
+        val expected = expectedChecksum()
+        if (destination.isFile) {
+            log("Vérification de l'archive existante…")
+            if (checksum(destination) == expected) return destination
+            destination.delete()
+        }
+        if (!partialHash.isFile || partialHash.readText() != expected) {
+            partial.delete()
+            partialHash.writeText(expected)
+        }
+        repeat(4) { attempt ->
+            val offset = if (partial.isFile) partial.length() else 0L
+            val connection = URL(ROOTFS_URL).openConnection() as HttpURLConnection
+            connection.connectTimeout = 30000
+            connection.readTimeout = 60000
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
+            try {
+                val code = connection.responseCode
+                if (code == 416 && offset > 0) {
+                    if (checksum(partial) == expected) {
+                        check(partial.renameTo(destination)) { "Impossible de finaliser l'image" }
+                        partialHash.delete()
+                        return destination
+                    }
+                    partial.delete()
+                    throw IOException("Reprise invalide, redémarrage du téléchargement.")
+                }
+                if (code != 200 && code != 206) throw IOException("Téléchargement HTTP $code")
+                val append = code == 206 && offset > 0
+                val range = connection.getHeaderField("Content-Range").orEmpty()
+                if (append) check(range.startsWith("bytes $offset-")) { "Réponse Range invalide" }
+                var copied = if (append) offset else 0L
+                val total = if (append) range.substringAfterLast('/').toLongOrNull() ?: -1L else connection.contentLengthLong
+                log("Téléchargement Ubuntu + Plasma" + if (append) " : reprise à ${offset / 1048576} Mo" else "…")
+                var last = 0L
+                connection.inputStream.use { input ->
+                    FileOutputStream(partial, append).buffered(BUFFER_SIZE).use { output ->
+                        val buffer = ByteArray(BUFFER_SIZE)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            output.write(buffer, 0, n)
+                            copied += n
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (now - last >= 1200) {
+                                last = now
+                                log(if (total > 0) "  ${copied / 1048576} / ${total / 1048576} Mo (${copied * 100 / total} %)" else "  ${copied / 1048576} Mo")
+                            }
                         }
                     }
-                    output.fd.sync()
                 }
+                check(copied > 0 && (total < 0 || copied == total)) { "Téléchargement incomplet" }
+                log("Vérification SHA-256…")
+                if (checksum(partial) != expected) {
+                    partial.delete()
+                    throw IOException("Empreinte SHA-256 incorrecte")
+                }
+                check(partial.renameTo(destination)) { "Impossible de finaliser l'image" }
+                partialHash.delete()
+                return destination
+            } catch (e: Exception) {
+                if (attempt == 3) throw e
+                log("Nouvelle tentative : ${e.message}")
+                Thread.sleep(1500L * (attempt + 1))
+            } finally {
+                connection.disconnect()
             }
-            check(copied > 0 && (total < 0 || copied == total)) { "Archive incomplète : $copied / $total octets" }
-            check(partial.renameTo(destination)) { "Impossible de finaliser l'archive Ubuntu" }
-            log("Téléchargement terminé : ${copied / (1024 * 1024)} Mo.")
-            return destination
-        } finally {
-            connection.disconnect()
         }
+        error("Téléchargement impossible")
     }
 
     private data class ArchiveLink(val target: File, val name: String, val symbolic: Boolean)
 
-    private fun extract(archive: File) {
+    private fun extract(archive: File, destination: File) {
         // Never follow old guest symlinks when removing an incomplete rootfs.
-        if (Files.exists(rootfsDir.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            Files.walk(rootfsDir.toPath()).use { entries ->
+        if (Files.exists(destination.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+            Files.walk(destination.toPath()).use { entries ->
                 entries.sorted(Comparator.reverseOrder()).forEach { Files.delete(it) }
             }
         }
-        check(rootfsDir.mkdirs() || rootfsDir.isDirectory) { "Impossible de créer le rootfs" }
+        check(destination.mkdirs() || destination.isDirectory) { "Impossible de créer le rootfs" }
         val links = mutableListOf<ArchiveLink>()
         val directories = mutableListOf<Pair<File, Int>>()
         var extracted = 0
-        TarArchiveInputStream(XZCompressorInputStream(archive.inputStream().buffered())).use { tar ->
+        TarArchiveInputStream(GZIPInputStream(archive.inputStream().buffered(BUFFER_SIZE), BUFFER_SIZE)).use { tar ->
             while (true) {
                 val entry: TarArchiveEntry = tar.nextTarEntry ?: break
-                val target = resolvedTarget(entry.name) ?: continue
+                val target = resolvedTarget(destination, entry.name) ?: continue
                 try {
                     when {
                         entry.isSymbolicLink || entry.isLink -> links.add(ArchiveLink(target, entry.linkName, entry.isSymbolicLink))
@@ -157,7 +226,7 @@ class RootfsInstaller(
             var progress = false
             while (iterator.hasNext()) {
                 val link = iterator.next()
-                val source = resolvedTarget(link.name) ?: error("Lien physique invalide : ${link.name}")
+                val source = resolvedTarget(destination, link.name) ?: error("Lien physique invalide : ${link.name}")
                 if (!source.isFile) continue
                 try {
                     link.target.parentFile?.mkdirs()
@@ -176,7 +245,7 @@ class RootfsInstaller(
         log("Liens physiques remplacés par des copies : $copiedLinks.")
 
         // Create symlinks only after all regular files have been extracted.
-        val root = rootfsDir.toPath().toAbsolutePath().normalize()
+        val root = destination.toPath().toAbsolutePath().normalize()
         for (link in links.filter { it.symbolic }) {
             val target = link.target
             val name = link.name
@@ -190,7 +259,7 @@ class RootfsInstaller(
                 val relative = parent.relativize(normalized).toString().ifEmpty { "." }
                 Os.symlink(relative, target.absolutePath)
             } catch (e: Exception) {
-                throw IOException("Lien symbolique ${target.relativeTo(rootfsDir)} -> $name : ${e.message}", e)
+                throw IOException("Lien symbolique ${target.relativeTo(destination)} -> $name : ${e.message}", e)
             }
         }
         // Make directories accessible to the Android UID while retaining guest mode bits.
@@ -202,8 +271,8 @@ class RootfsInstaller(
         log("Extraction terminée : $extracted entrées.")
     }
 
-    private fun resolvedTarget(name: String): File? {
-        val root = rootfsDir.toPath().toAbsolutePath().normalize()
+    private fun resolvedTarget(destination: File, name: String): File? {
+        val root = destination.toPath().toAbsolutePath().normalize()
         if (name.startsWith("/")) return null
         val target = root.resolve(name).normalize()
         if (target == root || !target.startsWith(root)) return null
@@ -216,8 +285,8 @@ class RootfsInstaller(
         Os.chmod(target.absolutePath, (mode and 0x1ff) or 0x180)
     }
 
-    private fun writeEtcFiles() {
-        val resolv = File(rootfsDir, "etc/resolv.conf")
+    private fun writeEtcFiles(destination: File) {
+        val resolv = File(destination, "etc/resolv.conf")
         // Cloud images may ship a dangling systemd-resolved symlink.
         java.nio.file.Files.deleteIfExists(resolv.toPath())
         resolv.writeText(
@@ -226,17 +295,18 @@ class RootfsInstaller(
             nameserver 1.1.1.1
             """.trimIndent() + "\n"
         )
-        File(rootfsDir, "etc/hosts").writeText(
+        File(destination, "etc/hosts").writeText(
             """
             127.0.0.1 localhost
             127.0.1.1 ubuntu-plasma
             ::1 localhost
             """.trimIndent() + "\n"
         )
-        File(rootfsDir, "etc/hostname").writeText("ubuntu-plasma\n")
+        File(destination, "etc/hostname").writeText("ubuntu-plasma\n")
     }
 
-    fun copyScripts() {
+    fun copyScripts(destination: File = rootfsDir) {
+        val rootHome = File(destination, "root")
         rootHome.mkdirs()
         for (script in listOf("bootstrap.sh", "start-plasma.sh", "sdl-input.py")) {
             val target = File(rootHome, script)

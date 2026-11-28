@@ -44,7 +44,7 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
     val isRunning: Boolean
         get() = currentProcess?.isAlive == true
 
-    fun bootstrapArgs(): List<String> = args("bash /root/bootstrap.sh 2>&1")
+    fun checkDesktopArgs(): List<String> = args("command -v startplasma-x11 && command -v Xvfb && command -v python3 && command -v dbus-run-session && python3 -c 'import ctypes; ctypes.CDLL(\"libXtst.so.6\")'")
 
     fun startPlasmaArgs(width: Int, height: Int): List<String> =
         args("bash /root/start-plasma.sh $width $height 2>&1")
