@@ -27,6 +27,28 @@ jobs:
 
       # Le runner ubuntu-latest fournit déjà le SDK Android (ANDROID_HOME)
       # avec les licences acceptées.
+      - name: Configure persistent APK signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Permanent signing secrets are missing. Refusing to publish an incompatible APK."
+            exit 1
+          fi
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          umask 077
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/ddd-release.p12"
+          keytool -list -keystore "$RUNNER_TEMP/ddd-release.p12" -storetype PKCS12 -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/ddd-release.p12" >> "$GITHUB_ENV"
+          keytool -exportcert -keystore "$RUNNER_TEMP/ddd-release.p12" -storetype PKCS12 -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" -file "$RUNNER_TEMP/ddd-cert.der"
+          echo "EXPECTED_SIGNER_SHA256=$(sha256sum "$RUNNER_TEMP/ddd-cert.der" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -94,26 +116,6 @@ jobs:
           done
           readelf -h "$DEST/libproot-loader.so" | grep -q AArch64
 
-      - name: Configure persistent APK signing
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::warning::Persistent signing not configured. APKs use temporary debug signing."
-            exit 0
-          fi
-          test -n "$ANDROID_KEYSTORE_PASSWORD"
-          test -n "$ANDROID_KEY_ALIAS"
-          test -n "$ANDROID_KEY_PASSWORD"
-          umask 077
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/ddd-release.p12"
-          keytool -list -keystore "$RUNNER_TEMP/ddd-release.p12" -storetype PKCS12 -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" >/dev/null
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/ddd-release.p12" >> "$GITHUB_ENV"
-
       - name: Build APKs
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -139,7 +141,14 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n1)
           test -x "$APKSIGNER"
           for APK in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
-            "$APKSIGNER" verify --print-certs "$APK"
+            RESULT=$("$APKSIGNER" verify --print-certs "$APK")
+            printf '%s\n' "$RESULT"
+            ACTUAL=$(printf '%s\n' "$RESULT" | sed -nE 's/.*certificate SHA-256 digest: ([0-9a-fA-F]+).*/\1/p' | tr 'A-F' 'a-f' | sort -u)
+            test -n "$EXPECTED_SIGNER_SHA256"
+            if [ "$ACTUAL" != "$EXPECTED_SIGNER_SHA256" ]; then
+              echo "::error::APK signing certificate does not match the configured permanent key."
+              exit 1
+            fi
           done
 
       - name: Upload APK artifacts
@@ -153,4 +162,4 @@ jobs:
 
       - name: Remove temporary signing key
         if: always()
-        run: rm -f "$RUNNER_TEMP/ddd-release.p12"
+        run: rm -f "$RUNNER_TEMP/ddd-release.p12" "$RUNNER_TEMP/ddd-cert.der"

@@ -12,8 +12,8 @@ android {
         minSdk = 26
         targetSdk = 34
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.5.1"
     }
 
     ndkVersion = "26.3.11579264"
@@ -30,6 +30,10 @@ android {
     val signingAlias = System.getenv("ANDROID_KEY_ALIAS")
     val signingKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
     val hasPersistentSigning = listOf(signingPath, signingPassword, signingAlias, signingKeyPassword).all { !it.isNullOrBlank() }
+
+    if (System.getenv("CI") == "true" && !hasPersistentSigning) {
+        throw GradleException("Persistent APK signing is required on CI.")
+    }
 
     signingConfigs {
         if (hasPersistentSigning) {
@@ -49,7 +53,7 @@ android {
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName(if (hasPersistentSigning) "persistent" else "debug")
+            signingConfig = if (hasPersistentSigning) signingConfigs.getByName("persistent") else null
         }
     }
 
