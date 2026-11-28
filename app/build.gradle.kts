@@ -12,15 +12,35 @@ android {
         minSdk = 26
         targetSdk = 34
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
+    }
+
+    val signingPath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val signingPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val signingAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val signingKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+    val hasPersistentSigning = listOf(signingPath, signingPassword, signingAlias, signingKeyPassword).all { !it.isNullOrBlank() }
+
+    signingConfigs {
+        if (hasPersistentSigning) {
+            create("persistent") {
+                storeFile = file(signingPath!!)
+                storePassword = signingPassword
+                keyAlias = signingAlias
+                keyPassword = signingKeyPassword
+                storeType = "PKCS12"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (hasPersistentSigning) signingConfig = signingConfigs.getByName("persistent")
+        }
         release {
             isMinifyEnabled = false
-            // Signe avec la clef debug pour produire un APK release installable.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (hasPersistentSigning) "persistent" else "debug")
         }
     }
 
