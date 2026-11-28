@@ -15,6 +15,11 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Callable
+import java.util.Locale
 
 /**
  * Télécharge et extrait un rootfs Ubuntu ARM64 dans les fichiers privés de
@@ -29,6 +34,8 @@ class RootfsInstaller(
         private const val ROOTFS_URL =
             "https://github.com/Jfdedit3/Ddd/releases/download/rootfs-sdl-jammy-v1/ubuntu-plasma-arm64.tar.gz"
         private const val BUFFER_SIZE = 512 * 1024
+        private const val MAX_CONNECTIONS = 16
+        private const val MIN_SEGMENT_SIZE = 4L * 1024 * 1024
     }
 
     val rootfsDir: File get() = File(context.filesDir, "ubuntu")
@@ -102,7 +109,191 @@ class RootfsInstaller(
         } finally { connection.disconnect() }
     }
 
+    private data class Segment(val start: Long, val end: Long, val file: File) {
+        val size: Long get() = end - start + 1
+    }
+
+    private class RangeUnsupported : IOException("Le serveur ne prend pas en charge les plages HTTP.")
+
+    private fun openDownload(start: Long, end: Long? = null): HttpURLConnection {
+        return (URL(ROOTFS_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 20000
+            readTimeout = 20000
+            instanceFollowRedirects = true
+            setRequestProperty("Accept-Encoding", "identity")
+            setRequestProperty("Range", "bytes=$start-${end ?: ""}")
+        }
+    }
+
+    private fun probeSize(): Long? {
+        val connection = openDownload(0, 0)
+        try {
+            if (connection.responseCode != 206) return null
+            val match = Regex("bytes 0-0/([0-9]+)").matchEntire(connection.getHeaderField("Content-Range").orEmpty())
+                ?: return null
+            return match.groupValues[1].toLongOrNull()?.takeIf { it > 0 }
+        } finally { connection.disconnect() }
+    }
+
+    private fun downloadSegment(segment: Segment, total: Long) {
+        if (segment.file.length() > segment.size) segment.file.delete()
+        repeat(5) { attempt ->
+            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+            val have = segment.file.length()
+            if (have == segment.size) return
+            val from = segment.start + have
+            val connection = openDownload(from, segment.end)
+            try {
+                val status = connection.responseCode
+                if (status == 200) throw RangeUnsupported()
+                if (status != 206) throw IOException("Segment HTTP $status")
+                val expectedRange = "bytes $from-${segment.end}/$total"
+                if (connection.getHeaderField("Content-Range") != expectedRange) {
+                    throw IOException("Plage HTTP incorrecte pour $from")
+                }
+                connection.inputStream.use { input ->
+                    FileOutputStream(segment.file, true).use { output ->
+                        val buffer = ByteArray(BUFFER_SIZE)
+                        var left = segment.size - have
+                        while (left > 0) {
+                            if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                            val n = input.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+                            if (n < 0) throw IOException("Segment interrompu")
+                            output.write(buffer, 0, n)
+                            left -= n
+                        }
+                    }
+                }
+                check(segment.file.length() == segment.size) { "Taille du segment incorrecte" }
+                return
+            } catch (e: Exception) {
+                if (e is RangeUnsupported || e is InterruptedException || attempt == 4) throw e
+                Thread.sleep(700L * (attempt + 1))
+            } finally {
+                connection.disconnect()
+            }
+        }
+    }
+
     private fun download(): File {
+        val destination = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz")
+        val partial = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part")
+        val partialHash = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part.sha256")
+        val segmentRoot = File(context.filesDir, "ubuntu-plasma-segments")
+        val expected = expectedChecksum()
+        if (destination.isFile) {
+            log("Vérification de l'archive existante…")
+            if (checksum(destination) == expected) return destination
+            destination.delete()
+        }
+        if (!partialHash.isFile || partialHash.readText() != expected) {
+            partial.delete()
+            segmentRoot.deleteRecursively()
+            partialHash.writeText(expected)
+        }
+        val total = try { probeSize() } catch (e: IOException) { null }
+        if (total == null) {
+            log("Téléchargement simple : plages HTTP indisponibles.")
+            return downloadSequential()
+        }
+        if (partial.length() > total) partial.delete()
+        if (partial.length() == total) {
+            if (checksum(partial) == expected) {
+                check(partial.renameTo(destination)) { "Impossible de finaliser l'image" }
+                partialHash.delete()
+                segmentRoot.deleteRecursively()
+                return destination
+            }
+            partial.delete()
+            segmentRoot.deleteRecursively()
+        }
+
+        // Reuse the prefix already downloaded by previous APK versions.
+        val prefix = partial.length()
+        val remaining = total - prefix
+        val count = minOf(MAX_CONNECTIONS.toLong(), maxOf(1L, (remaining + MIN_SEGMENT_SIZE - 1) / MIN_SEGMENT_SIZE)).toInt()
+        val segmentSize = (remaining + count - 1) / count
+        val dir = File(segmentRoot, "$expected-$prefix-$total-$count")
+        check(dir.mkdirs() || dir.isDirectory) { "Impossible de créer le cache des segments" }
+        val segments = (0 until count).mapNotNull { i ->
+            val start = prefix + i * segmentSize
+            if (start >= total) null else {
+                val end = minOf(total - 1, start + segmentSize - 1)
+                Segment(start, end, File(dir, "$start-$end.part"))
+            }
+        }
+        fun downloaded(): Long = prefix + segments.sumOf { minOf(it.file.length(), it.size) }
+
+        log("Téléchargement rapide : ${segments.size} connexions parallèles.")
+        val pool = Executors.newFixedThreadPool(segments.size)
+        val futures = segments.map { segment ->
+            pool.submit(Callable<Unit> { downloadSegment(segment, total) })
+        }
+        var fallback = false
+        var lastBytes = downloaded()
+        var lastTime = android.os.SystemClock.elapsedRealtime()
+        try {
+            while (true) {
+                // Observe completed jobs immediately, including errors.
+                for (future in futures) if (future.isDone) future.get()
+                val now = android.os.SystemClock.elapsedRealtime()
+                val bytes = downloaded()
+                val delta = now - lastTime
+                if (delta >= 1000 || futures.all { it.isDone }) {
+                    val speed = if (delta > 0) (bytes - lastBytes).coerceAtLeast(0) * 1000.0 / delta / 1048576 else 0.0
+                    val speedText = String.format(Locale.FRANCE, "%.2f", speed)
+                    log("  ${bytes / 1048576} / ${total / 1048576} Mio (${bytes * 100 / total} %) — $speedText Mio/s")
+                    lastTime = now
+                    lastBytes = bytes
+                }
+                if (futures.all { it.isDone }) break
+                Thread.sleep(250)
+            }
+        } catch (e: ExecutionException) {
+            val cause = e.cause
+            if (cause is RangeUnsupported) fallback = true
+            else throw IOException("Téléchargement parallèle interrompu : ${cause?.message}. Segments conservés.", cause)
+        } finally {
+            futures.forEach { if (!it.isDone) it.cancel(true) }
+            pool.shutdownNow()
+            check(pool.awaitTermination(45, TimeUnit.SECONDS)) { "Arrêt des connexions en cours ; réessaie." }
+        }
+        if (fallback) {
+            log("Le serveur a refusé les segments : retour au téléchargement simple.")
+            val result = downloadSequential()
+            segmentRoot.deleteRecursively()
+            return result
+        }
+
+        // Assemble into a distinct file so an interrupted assembly cannot destroy the old prefix.
+        val assembled = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.assembling")
+        log("Assemblage des segments…")
+        try {
+            FileOutputStream(assembled).buffered(BUFFER_SIZE).use { output ->
+                if (prefix > 0) partial.inputStream().use { it.copyTo(output, BUFFER_SIZE) }
+                for (segment in segments) {
+                    check(segment.file.length() == segment.size) { "Segment incomplet" }
+                    segment.file.inputStream().use { it.copyTo(output, BUFFER_SIZE) }
+                }
+            }
+            check(assembled.length() == total) { "Taille de l'archive incorrecte" }
+            log("Vérification SHA-256…")
+            if (checksum(assembled) != expected) {
+                partial.delete()
+                segmentRoot.deleteRecursively()
+                throw IOException("Empreinte incorrecte ; le téléchargement doit être recommencé.")
+            }
+            check(assembled.renameTo(destination)) { "Impossible de finaliser l'image" }
+            partial.delete()
+            partialHash.delete()
+            segmentRoot.deleteRecursively()
+            return destination
+        } finally {
+            assembled.delete()
+        }
+    }
+
+    private fun downloadSequential(): File {
         val destination = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz")
         val partial = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part")
         val partialHash = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part.sha256")

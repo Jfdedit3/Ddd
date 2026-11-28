@@ -45,7 +45,7 @@ class MainActivity : AppCompatActivity() {
         btnStop.setOnClickListener { stopSession() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { logScroll.fullScroll(android.view.View.FOCUS_DOWN) }
         updateButtons()
-        appendLog("Ubuntu Plasma 1.5 — image préinstallée. Téléchargement + extraction, sans installation APT.")
+        appendLog("Ubuntu Plasma 1.6 — téléchargement parallèle, image préinstallée, sans installation APT.")
     }
 
     private fun updateButtons() {
