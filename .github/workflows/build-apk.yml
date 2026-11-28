@@ -29,25 +29,52 @@ jobs:
       # avec les licences acceptées.
       - name: Configure persistent APK signing
         env:
+          DDD_SIGNING: ${{ secrets.DDD_SIGNING }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "$KEYSTORE_B64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
-            echo "::error::Permanent signing secrets are missing. Refusing to publish an incompatible APK."
+          umask 077
+          python3 - <<'PY'
+          import os, json, base64, re, sys
+          raw = os.environ.get("DDD_SIGNING", "")
+          if raw:
+              try:
+                  cfg = json.loads(raw)
+                  key, password, alias, keypass = (cfg[x] for x in ("keystore", "password", "alias", "keyPassword"))
+              except (ValueError, KeyError, TypeError):
+                  sys.exit("DDD_SIGNING: invalid JSON or missing fields.")
+          else:
+              key, password, alias, keypass = (os.environ.get(x, "") for x in ("KEYSTORE_B64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"))
+          if not all(isinstance(x, str) and x and "\n" not in x and "\r" not in x for x in (key, password, alias, keypass)):
+              sys.exit("Missing signing credentials. Add DDD_SIGNING in repository Actions secrets.")
+          for value in (key, password, keypass):
+              print("::add-mask::" + value, flush=True)
+          try:
+              data = base64.b64decode(key, validate=True)
+          except (ValueError, TypeError):
+              sys.exit("Invalid base64 keystore.")
+          from pathlib import Path
+          target = Path(os.environ["RUNNER_TEMP"]) / "ddd-release.p12"
+          target.write_bytes(data)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              for name, value in (("ANDROID_KEYSTORE_PATH", str(target)), ("ANDROID_KEYSTORE_PASSWORD", password), ("ANDROID_KEY_ALIAS", alias), ("ANDROID_KEY_PASSWORD", keypass)):
+                  env.write(name + "=" + value + "\n")
+          PY
+
+      - name: Verify permanent signing key
+        run: |
+          set -euo pipefail
+          keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storetype PKCS12 -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" -file "$RUNNER_TEMP/ddd-cert.der"
+          ACTUAL=$(sha256sum "$RUNNER_TEMP/ddd-cert.der" | cut -d' ' -f1)
+          EXPECTED=6956973257dd1238e23dec3f52e79e61a4e2f760c66c2398b301ab8e92ee5235
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Signing key is not the original Ddd permanent key."
             exit 1
           fi
-          test -n "$ANDROID_KEYSTORE_PASSWORD"
-          test -n "$ANDROID_KEY_ALIAS"
-          test -n "$ANDROID_KEY_PASSWORD"
-          umask 077
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/ddd-release.p12"
-          keytool -list -keystore "$RUNNER_TEMP/ddd-release.p12" -storetype PKCS12 -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" >/dev/null
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/ddd-release.p12" >> "$GITHUB_ENV"
-          keytool -exportcert -keystore "$RUNNER_TEMP/ddd-release.p12" -storetype PKCS12 -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" -file "$RUNNER_TEMP/ddd-cert.der"
-          echo "EXPECTED_SIGNER_SHA256=$(sha256sum "$RUNNER_TEMP/ddd-cert.der" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "EXPECTED_SIGNER_SHA256=$EXPECTED" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -117,10 +144,6 @@ jobs:
           readelf -h "$DEST/libproot-loader.so" | grep -q AArch64
 
       - name: Build APKs
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle -p . --no-daemon assembleDebug assembleRelease
 
