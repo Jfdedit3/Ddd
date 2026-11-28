@@ -1,6 +1,34 @@
 #!/bin/bash
 set -Eeuo pipefail
-export HOME=/root USER=root LANG=C.UTF-8
+export HOME=/root USER=root LOGNAME=root SHELL=/bin/bash LANG=C.UTF-8
+
+# PRoot presents uid 0 but may retain Android supplementary group IDs.
+# Give unknown numeric IDs local names without changing real Android permissions.
+if [ -w /etc/group ]; then
+    for gid in $(id -G); do
+        case "$gid" in ''|*[!0-9]*) continue ;; esac
+        if ! getent group "$gid" >/dev/null 2>&1; then
+            name="android_gid_$gid"
+            if ! getent group "$name" >/dev/null 2>&1; then
+                printf '%s:x:%s:\n' "$name" "$gid" >> /etc/group
+            fi
+        fi
+    done
+fi
+
+# Define a default Konsole profile for fresh installations, without replacing
+# any existing user profile. Inherited SHELL also fixes existing default shells.
+mkdir -p "$HOME/.local/share/konsole" "$HOME/.config"
+if [ ! -e "$HOME/.config/konsolerc" ] && [ ! -e "$HOME/.local/share/konsole/Ubuntu Bash.profile" ]; then
+    cat > "$HOME/.local/share/konsole/Ubuntu Bash.profile" <<'EOF'
+[General]
+Name=Ubuntu Bash
+Command=/bin/bash
+Parent=FALLBACK/
+EOF
+    printf '[Desktop Entry]\nDefaultProfile=Ubuntu Bash.profile\n' > "$HOME/.config/konsolerc"
+fi
+
 WIDTH="${1:-1280}"
 HEIGHT="${2:-720}"
 export DISPLAY=:1 XDG_RUNTIME_DIR=/tmp/xdg XDG_CURRENT_DESKTOP=KDE

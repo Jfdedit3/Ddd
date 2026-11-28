@@ -71,6 +71,7 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
             "HOME=/root",
             "USER=root",
             "LOGNAME=root",
+            "SHELL=/bin/bash",
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "TERM=xterm-256color",
             "LANG=C.UTF-8",
