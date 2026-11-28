@@ -34,8 +34,8 @@ class RootfsInstaller(
         private const val ROOTFS_URL =
             "https://github.com/Jfdedit3/Ddd/releases/download/rootfs-sdl-jammy-v1/ubuntu-plasma-arm64.tar.gz"
         private const val BUFFER_SIZE = 512 * 1024
-        private const val MAX_CONNECTIONS = 16
-        private const val MIN_SEGMENT_SIZE = 4L * 1024 * 1024
+        private const val MAX_CONNECTIONS = 64
+        private const val MIN_SEGMENT_SIZE = 1L * 1024 * 1024
     }
 
     val rootfsDir: File get() = File(context.filesDir, "ubuntu")
