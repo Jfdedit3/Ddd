@@ -17,7 +17,7 @@ import java.io.IOException
 
 /**
  * Télécharge et extrait un rootfs Ubuntu ARM64 dans les fichiers privés de
- * l'application, puis installe les scripts de démarrage (Plasma + Xvnc).
+ * l'application, puis installe les scripts de démarrage (Plasma + SDL).
  */
 class RootfsInstaller(
     private val context: Context,
@@ -34,7 +34,7 @@ class RootfsInstaller(
     val rootHome: File get() = File(rootfsDir, "root")
 
     private val rootfsMarker get() = File(rootfsDir, ".rootfs-v2")
-    private val plasmaMarker get() = File(rootfsDir, ".plasma-ready")
+    private val plasmaMarker get() = File(rootfsDir, ".plasma-sdl-ready")
     val hasRootfs: Boolean
         get() = rootfsMarker.isFile && File(rootfsDir, "usr/bin/bash").isFile
     val isInstalled: Boolean
@@ -238,7 +238,7 @@ class RootfsInstaller(
 
     fun copyScripts() {
         rootHome.mkdirs()
-        for (script in listOf("bootstrap.sh", "start-plasma.sh")) {
+        for (script in listOf("bootstrap.sh", "start-plasma.sh", "sdl-input.py")) {
             val target = File(rootHome, script)
             context.assets.open("scripts/$script").use { input ->
                 FileOutputStream(target).use { output -> input.copyTo(output) }

@@ -12,9 +12,18 @@ android {
         minSdk = 26
         targetSdk = 34
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
     }
+
+    ndkVersion = "26.3.11579264"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    sourceSets.getByName("main").java.srcDir("src/main/vendor/SDL/android-project/app/src/main/java")
 
     val signingPath = System.getenv("ANDROID_KEYSTORE_PATH")
     val signingPassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")

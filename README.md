@@ -1,55 +1,12 @@
-# Ubuntu Plasma (Android)
+# Ubuntu Plasma — Android ARM64
 
-Application Android (ARM64) qui fait tourner un **Ubuntu avec le bureau KDE
-Plasma** sur votre téléphone/tablette, via [PRoot](https://github.com/proot-me/proot)
-(chroot sans root) et un serveur **VNC intégré**.
+Ubuntu 22.04 rootfs and KDE Plasma run without root via PRoot. Version 1.4 replaces the old remote-display protocol with native SDL2 rendering.
 
-## Fonctionnement
+- Xvfb writes a local XWD framebuffer file; the Android SDL2 activity maps it read-only and renders a streaming texture.
+- Local authenticated input bridge uses XTest for mouse and keyboard; no image data is sent over sockets.
+- SDL2 is built from the pinned upstream 2.30.12 source in CI. No external viewer is required.
+- Plasma applications use X11 and software rendering; direct guest GPU acceleration is not implemented.
+- On upgrade, the existing rootfs is retained and the Install button installs the new Xvfb components.
+- GitHub Actions supports persistent signing via the four ANDROID_KEYSTORE secrets; without them builds use debug signing.
 
-1. **Installer Ubuntu** : l'application télécharge un rootfs Ubuntu 22.04 ARM64
-   (~30 Mo), l'extrait dans son stockage privé, puis installe `kde-plasma-desktop`,
-   `plasma-workspace`, `tigervnc-standalone-server` et `xterm` à l'intérieur
-   (10 à 30 min selon la connexion).
-2. **Démarrer Plasma** : PRoot lance `Xvnc` (bureau virtuel 1280x720, boucle
-   locale uniquement) puis la session `startplasma-x11`. Le client VNC intégré
-   au protocole RFB (écrit en Kotlin) affiche le bureau plein écran.
-   - Touchez l'écran pour cliquer ;
-   - Le bouton « Clavier » affiche une zone de saisie pour envoyer du texte.
-
-Aucun accès root n'est nécessaire : tout est isolé dans les données de l'app,
-et le serveur VNC n'écoute que sur `127.0.0.1`.
-
-## Prérequis
-
-- Appareil **ARM64** (aarch64) avec Android 8.0 (API 26) ou plus récent.
-- ~2 Go d'espace libre et une connexion internet pour la première installation.
-
-## Workflow de build (GitHub Actions)
-
-Le workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) :
-
-1. installe JDK 17 + Android SDK ;
-2. récupère le binaire **PRoot arm64** (compilé pour Android/bionic) et le place
-   dans `app/src/main/jniLibs/arm64-v8a/libproot.so` ;
-3. compile `assembleDebug` et `assembleRelease` (l'APK release est signé avec la
-   clef debug pour rester installable) ;
-4. publie les APK en **artifact** `ubuntu-plasma-apks`.
-
-Lancer manuellement : onglet *Actions* → *Build APK* → *Run workflow*.
-
-## Build local
-
-```bash
-# Récupérer le binaire proot arm64 (voir étape du workflow CI), puis :
-gradle assembleDebug
-# APK : app/build/outputs/apk/debug/app-debug.apk
-```
-
-## Limitations connues
-
-- Client VNC : encodage `Raw` uniquement (suffisant en boucle locale) ;
-  connexion via un réseau distant non prévue.
-- Pas de virtualisation : Plasma tourne en mode « proot » (traduction de
-  chemins), les performances sont proches d'un Ubuntu natif ARM64.
-- Clavier basique (texte, Entrée, Retour arrière, Tab) ; les raccourcis
-  complexes ne sont pas encore mappés.
+Build via GitHub Actions. For local builds, supply SDL source under app/src/main/vendor/SDL and Android NDK 26.3.11579264 / CMake 3.22.1.

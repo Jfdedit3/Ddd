@@ -76,15 +76,6 @@
             android:paddingEnd="4dp" />
     </LinearLayout>
 
-    <EditText
-        android:id="@+id/key_input"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="@string/keyboard"
-        android:imeOptions="flagNoExtractUi"
-        android:inputType="text"
-        android:visibility="gone" />
-
     <ScrollView
         android:id="@+id/log_scroll"
         android:layout_width="match_parent"
@@ -102,9 +93,4 @@
             android:textSize="12sp" />
     </ScrollView>
 
-    <FrameLayout
-        android:id="@+id/vnc_container"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
 </LinearLayout>

@@ -50,9 +50,9 @@ apt-get check
 echo "[bootstrap] Paquets en attente :"
 apt-mark showhold
 echo "[bootstrap] Vérification des versions APT :"
-apt-cache policy libc6 libstdc++6 libfontenc1 libxaw7 plasma-workspace tigervnc-standalone-server
+apt-cache policy libc6 libstdc++6 libfontenc1 libxaw7 plasma-workspace xvfb xauth python3 libx11-6 libxtst6
 
-PACKAGES=(dbus dbus-x11 tigervnc-standalone-server kde-plasma-desktop plasma-workspace x11-utils xterm)
+PACKAGES=(dbus dbus-x11 xvfb xauth python3 libx11-6 libxtst6 kde-plasma-desktop plasma-workspace x11-utils xterm)
 echo "[bootstrap] Vérification du plan d'installation..."
 if ! apt-get -s --no-remove --no-install-recommends install "${PACKAGES[@]}"; then
     echo "[bootstrap] Résolution détaillée des conflits :"
@@ -60,13 +60,14 @@ if ! apt-get -s --no-remove --no-install-recommends install "${PACKAGES[@]}"; th
     echo "[bootstrap] Impossible de résoudre les dépendances sans retirer de paquets. Voir les conflits ci-dessus."
     exit 100
 fi
-echo "[bootstrap] Installation de KDE Plasma et Xvnc..."
+echo "[bootstrap] Installation de KDE Plasma et Xvfb..."
 apt-get -y --no-remove --no-install-recommends install "${PACKAGES[@]}"
 dpkg --configure -a
 apt-get check
 command -v startplasma-x11
-command -v Xtigervnc
-mkdir -p /root/.vnc /tmp/xdg
+command -v Xvfb
+command -v python3
+mkdir -p /tmp/xdg
 chmod 700 /tmp/xdg
 apt-get clean
 echo "[bootstrap] Terminé. Vous pouvez démarrer Plasma."
