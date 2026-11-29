@@ -1,0 +1,105 @@
+#!/bin/bash
+# Native Steam ARM64 launcher. Repair only missing files and dependencies.
+set -Eeo pipefail
+ROOT="$HOME/.local/share/Steam"
+CLIENT="$ROOT/steamrtarm64"
+LOG="$HOME/ddd-steam-launch.log"
+mkdir -p "$ROOT/package"
+echo "[DDD Steam] $(date -Iseconds)" | tee "$LOG"
+if [ ! -x "$CLIENT/steam" ] || [ ! -s "$CLIENT/steamui.so" ]; then
+    echo "[DDD Steam] Client incomplet : récupération des composants ARM64."
+    python3 /usr/local/lib/ddd/steam-arm64-install.py
+fi
+test -s "$CLIENT/steamui.so" || { echo "steamui.so absent après réparation"; exit 1; }
+export LD_LIBRARY_PATH="$CLIENT:$CLIENT/panorama:$ROOT/linuxarm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LIBGL_ALWAYS_SOFTWARE=1 XDG_SESSION_TYPE=x11
+export STEAM_RUNTIME=1
+unset STEAM_STEAMRT_RECURSION_GUARD
+# Check ELF dependencies without guessing from the generic Steam dialog.
+dependencies() {
+    for name in steam steamui.so steamclient.so vgui2_s.so steamwebhelper libcef.so; do
+        [ ! -f "$CLIENT/$name" ] || ldd "$CLIENT/$name" 2>&1 || true
+    done
+}
+missing=$(dependencies | awk '/=> not found/ {print $1}' | sort -u)
+packages=()
+while IFS= read -r lib; do
+    case "$lib" in
+        libSDL2-2.0.so.0) packages+=(libsdl2-2.0-0);;
+        libX11-xcb.so.1) packages+=(libx11-xcb1);;
+        libxcb-dri3.so.0) packages+=(libxcb-dri3-0);;
+        libxcb-present.so.0) packages+=(libxcb-present0);;
+        libxcb-sync.so.1) packages+=(libxcb-sync1);;
+        libxcb-shm.so.0) packages+=(libxcb-shm0);;
+        libxcb-xfixes.so.0) packages+=(libxcb-xfixes0);;
+        libXrender.so.1) packages+=(libxrender1);;
+        libXext.so.6) packages+=(libxext6);;
+        libXxf86vm.so.1) packages+=(libxxf86vm1);;
+        libXpm.so.4) packages+=(libxpm4);;
+        libXss.so.1) packages+=(libxss1);;
+        libopenal.so.1) packages+=(libopenal1);;
+        libdbus-1.so.3) packages+=(libdbus-1-3);;
+        libudev.so.1) packages+=(libudev1);;
+        libusb-1.0.so.0) packages+=(libusb-1.0-0);;
+        libvulkan.so.1) packages+=(libvulkan1);;
+        libva.so.2) packages+=(libva2);;
+        libva-drm.so.2) packages+=(libva-drm2);;
+        libva-x11.so.2) packages+=(libva-x11-2);;
+        libvdpau.so.1) packages+=(libvdpau1);;
+        libpipewire-0.3.so.0) packages+=(libpipewire-0.3-0);;
+        libcurl.so.4) packages+=(libcurl4);;
+        libcurl-gnutls.so.4) packages+=(libcurl3-gnutls);;
+        libgcrypt.so.20) packages+=(libgcrypt20);;
+        libnss3.so|libnssutil3.so|libsmime3.so|libssl3.so) packages+=(libnss3);;
+        libnspr4.so|libplc4.so|libplds4.so) packages+=(libnspr4);;
+        libgobject-2.0.so.0|libglib-2.0.so.0|libgio-2.0.so.0) packages+=(libglib2.0-0);;
+        libatk-1.0.so.0) packages+=(libatk1.0-0);;
+        libatk-bridge-2.0.so.0) packages+=(libatk-bridge2.0-0);;
+        libatspi.so.0) packages+=(libatspi2.0-0);;
+        libpango-1.0.so.0) packages+=(libpango-1.0-0);;
+        libpangocairo-1.0.so.0) packages+=(libpangocairo-1.0-0);;
+        libcairo.so.2) packages+=(libcairo2);;
+        libfontconfig.so.1) packages+=(libfontconfig1);;
+        libfreetype.so.6) packages+=(libfreetype6);;
+        libjpeg.so.8) packages+=(libjpeg-turbo8);;
+        libpng16.so.16) packages+=(libpng16-16);;
+        libz.so.1) packages+=(zlib1g);;
+        libbz2.so.1.0) packages+=(libbz2-1.0);;
+        liblzma.so.5) packages+=(liblzma5);;
+        libstdc++.so.6) packages+=(libstdc++6);;
+        libgcc_s.so.1) packages+=(libgcc-s1);;
+        "") ;;
+        *) echo "[DDD Steam] Bibliothèque non résolue : $lib";;
+    esac
+done <<< "$missing"
+if ! locale -a 2>/dev/null | grep -qi '^en_US\.utf8$'; then
+    packages+=(locales)
+fi
+if ! command -v lsof >/dev/null; then packages+=(lsof); fi
+if [ "${#packages[@]}" -gt 0 ]; then
+    echo "[DDD Steam] Installation des dépendances : ${packages[*]}"
+    # Do not pass Steam's libraries into system tools.
+    env -u LD_LIBRARY_PATH apt-get update
+    env -u LD_LIBRARY_PATH DEBIAN_FRONTEND=noninteractive apt-get -y --no-remove --no-install-recommends install "${packages[@]}"
+fi
+if command -v locale-gen >/dev/null && ! locale -a | grep -qi '^en_US\.utf8$'; then
+    env -u LD_LIBRARY_PATH locale-gen en_US.UTF-8 || true
+fi
+if locale -a | grep -qi '^en_US\.utf8$'; then export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8; fi
+dependencies >> "$LOG"
+# Actually dlopen the UI library to report the dynamic loader's error.
+if ! python3 - "$CLIENT/steamui.so" <<'PY' 2>>"$LOG"
+import ctypes, sys
+try:
+    ctypes.CDLL(sys.argv[1], mode=ctypes.RTLD_LOCAL)
+except OSError as e:
+    print("steamui.so: " + str(e), file=sys.stderr)
+    raise SystemExit(1)
+PY
+then
+    echo "[DDD Steam] Le test de chargement a échoué. Détails : $LOG"
+fi
+CHANNEL=$(cat "$ROOT/package/ddd-channel" 2>/dev/null || echo steamdeck_stable)
+# Keep the current working directory at the native client for relative dlopen.
+cd "$CLIENT"
+"$CLIENT/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu "$@" 2>&1 | tee -a "$LOG"

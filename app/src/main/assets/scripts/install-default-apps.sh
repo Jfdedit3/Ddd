@@ -62,6 +62,7 @@ install_steam() (
     if [ ! -e /root/.steam/root ] && [ ! -L /root/.steam/root ]; then ln -s "$ROOT" /root/.steam/root; fi
     if [ ! -e /root/.steam/steam ] && [ ! -L /root/.steam/steam ]; then ln -s "$ROOT" /root/.steam/steam; fi
     if [ ! -e /root/.steam/binarm64 ] && [ ! -L /root/.steam/binarm64 ]; then ln -s "$ROOT/steamrtarm64" /root/.steam/binarm64; fi
+    if [ ! -x /usr/local/bin/ddd-steam ]; then
     cat > /usr/local/bin/ddd-steam <<'EOF'
 #!/bin/bash
 set -e
@@ -78,6 +79,7 @@ cd "$ROOT"
 exec "$ROOT/steamrtarm64/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu "$@"
 EOF
     chmod 755 /usr/local/bin/ddd-steam
+    fi
     cat > /usr/share/applications/ddd-steam.desktop <<'EOF'
 [Desktop Entry]
 Name=Steam
