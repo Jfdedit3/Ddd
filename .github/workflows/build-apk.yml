@@ -145,6 +145,24 @@ jobs:
           done
           readelf -h "$DEST/libproot-loader.so" | grep -q AArch64
 
+      - name: Build and test Linux Steam webhelper compatibility library
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          mkdir -p app/src/main/assets/compat
+          aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -shared -fPIC tools/steam/webhelper.c -ldl -o app/src/main/assets/compat/libddd-webhelper.so
+          readelf -h app/src/main/assets/compat/libddd-webhelper.so | grep -q AArch64
+          readelf -V app/src/main/assets/compat/libddd-webhelper.so
+          if readelf -V app/src/main/assets/compat/libddd-webhelper.so | grep -Eq 'GLIBC_2\.(3[6-9]|[4-9][0-9])'; then
+            echo "::error::Compatibility library requires glibc newer than Ubuntu 22.04"
+            exit 1
+          fi
+          TEST="$(mktemp -d)"
+          cc -Wall -Wextra -Werror -O2 -shared -fPIC tools/steam/webhelper.c -ldl -o "$TEST/libtest.so"
+          cc -Wall -Wextra -Werror tools/steam/test-webhelper.c -o "$TEST/test"
+          cp "$TEST/test" "$TEST/steamwebhelper"
+          (cd "$TEST" && LD_PRELOAD="$TEST/libtest.so" ./test)
+
       - name: Build APKs
         run: |
           gradle -p . --no-daemon assembleDebug assembleRelease

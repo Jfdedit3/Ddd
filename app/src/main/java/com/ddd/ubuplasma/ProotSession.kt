@@ -18,6 +18,7 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
     private val prootBin = File(nativeDir, "libproot.so")
     private val prootLoader = File(nativeDir, "libproot-loader.so")
     private val prootTmp = File(context.cacheDir, "proot-tmp")
+    private val guestShm = File(context.filesDir, "guest-shm")
 
     private fun builder(args: List<String>): ProcessBuilder = ProcessBuilder(args).apply {
         redirectErrorStream(true)
@@ -65,6 +66,7 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
             )
         }
 
+        check(guestShm.mkdirs() || guestShm.isDirectory) { "Impossible de créer /dev/shm" }
         return listOf(
             prootBin.absolutePath,
             "--kill-on-exit",
@@ -74,6 +76,7 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
             "-r", rootfs.absolutePath,
             "-w", "/root",
             "-b", "/dev",
+            "-b", "${guestShm.absolutePath}:/dev/shm",
             "-b", "/proc",
             "-b", "/sys",
             "/usr/bin/env", "-i",

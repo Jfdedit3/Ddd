@@ -14,7 +14,7 @@ test -s "$CLIENT/steamui.so" || { echo "steamui.so absent après réparation"; e
 export LD_LIBRARY_PATH="$CLIENT:$CLIENT/panorama:$ROOT/linuxarm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LIBGL_ALWAYS_SOFTWARE=1 XDG_SESSION_TYPE=x11
 export STEAM_RUNTIME=1
-unset STEAM_STEAMRT_RECURSION_GUARD
+export STEAM_STEAMRT_RECURSION_GUARD=1
 # Check ELF dependencies without guessing from the generic Steam dialog.
 dependencies() {
     for name in steam steamui.so steamclient.so vgui2_s.so steamwebhelper libcef.so; do
@@ -113,10 +113,24 @@ fi
 CHANNEL=$(cat "$ROOT/package/ddd-channel" 2>/dev/null || echo steamdeck_stable)
 # Keep the current working directory at the native client for relative dlopen.
 cd "$CLIENT"
+# Like DroidDeck, keep the selected channel consistent and clear only stale
+# Chromium singleton entries when no Steam client is running.
+printf '%s\n' "$CHANNEL" > "$ROOT/package/beta"
+if ! pgrep -x steam >/dev/null && ! pgrep -x steamwebhelper >/dev/null; then
+    for lock in SingletonLock SingletonSocket SingletonCookie; do
+        rm -f "$ROOT/config/htmlcache/$lock"
+    done
+fi
+if [ -w /dev/shm ]; then echo "[DDD Steam] /dev/shm accessible." | tee -a "$LOG"; fi
+PRELOAD=/usr/local/lib/ddd/libddd-webhelper.so
+if [ ! -s "$PRELOAD" ]; then
+    echo "[DDD Steam] Bibliothèque de compatibilité webhelper absente." | tee -a "$LOG"
+    exit 1
+fi
 # Enable loader diagnostics on request, without tracing or changing Steam files.
 if [ "${1:-}" = --diagnostic ]; then
     shift
     export LD_DEBUG=libs,versions
     export LD_DEBUG_OUTPUT="$HOME/ddd-steam-loader"
 fi
-"$CLIENT/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu "$@" 2>&1 | tee -a "$LOG"
+env LD_PRELOAD="$PRELOAD${LD_PRELOAD:+:$LD_PRELOAD}" "$CLIENT/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu -cef-disable-gpu-compositing "$@" 2>&1 | tee -a "$LOG"

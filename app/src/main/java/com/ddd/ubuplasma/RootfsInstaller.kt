@@ -518,6 +518,12 @@ class RootfsInstaller(
             }
             file.setExecutable(true)
         }
+        val steamCompat = File(destination, "usr/local/lib/ddd/libddd-webhelper.so")
+        steamCompat.parentFile?.mkdirs()
+        context.assets.open("compat/libddd-webhelper.so").use { input ->
+            FileOutputStream(steamCompat).use { output -> input.copyTo(output) }
+        }
+        steamCompat.setExecutable(true)
         val updater = File(destination, "usr/local/bin/ddd-update")
         updater.parentFile?.mkdirs()
         context.assets.open("scripts/ddd-update.py").use { input ->
