@@ -496,7 +496,6 @@ jobs:
           echo "DROIDDECK_BUILD_LABEL=Ddd 2.0" >> "$GITHUB_ENV"
       - name: Build
         id: build
-        env:
         run: |
           set -o pipefail
           python3 tools/powervr/fetch.py
