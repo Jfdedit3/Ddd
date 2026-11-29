@@ -24,3 +24,7 @@ In Konsole, run `ddd-runtime help`. `ddd-runtime install vulkan` downloads the S
 
 ## 1.12 — diagnostic ZIP
 Use **Exporter les logs (ZIP)** in the Android console or **⋮ → Logs ZIP** in the SDL desktop. The archive contains bounded, redacted app/PRoot logs, app-only logcat (when available), recent KDE/Xvfb/input logs, selected Steam logs, runtime installer/probe output, GPU feature and device/runtime metadata, and recent app exit reasons on Android 11+. No rootfs, credentials, screenshots or general device logcat are collected. Redaction is best-effort: review before sharing. The Android share sheet opens locally; nothing is uploaded automatically.
+
+
+## 1.13 — background Ubuntu session
+A user-started Android foreground service owns PRoot/Plasma independently of the activity. Home, switching apps, and closing the desktop viewer no longer intentionally stop Ubuntu. The persistent notification opens Ddd and provides an explicit stop action. A partial wake lock is held only during the session and released when stopped. Android/Samsung can still kill the app under resource pressure, force-stop or restrictive background policies; no automatic restart occurs after a process kill.
