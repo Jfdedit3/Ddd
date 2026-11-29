@@ -38,10 +38,39 @@ export XDG_RUNTIME_DIR="$FB/xdg" XDG_CURRENT_DESKTOP=KDE
 export QT_X11_NO_MITSHM=1 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
 export KWIN_COMPOSE=N
 export DDD_SESSION_DIR="$FB"
-# Xvfb does not require an OpenGL compositor for window decorations.
-if command -v kwriteconfig5 >/dev/null; then
-    kwriteconfig5 --file kwinrc --group Compositing --key Enabled false
+# Install missing X11 window manager / Breeze decoration only once.
+# The original minimal rootfs used --no-install-recommends.
+missing=()
+for package in kwin-x11 kwin-style-breeze; do
+    if [ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null || true)" != "install ok installed" ]; then
+        missing+=("$package")
+    fi
+done
+if [ "${#missing[@]}" -gt 0 ]; then
+    echo "[Plasma] Installation des décorations manquantes : ${missing[*]}"
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get -y --no-remove --no-install-recommends install "${missing[@]}"
 fi
+command -v kwin_x11 >/dev/null
+command -v kwriteconfig5 >/dev/null
+
+# Preserve the original config once; only change decoration-related keys.
+mkdir -p "$HOME/.config"
+if [ -f "$HOME/.config/kwinrc" ] && [ ! -e "$HOME/.config/kwinrc.ddd-decoration-backup" ]; then
+    cp -p "$HOME/.config/kwinrc" "$HOME/.config/kwinrc.ddd-decoration-backup"
+fi
+kwriteconfig5 --file kwinrc --group Compositing --key Enabled false
+kwriteconfig5 --file kwinrc --group Windows --key BorderlessMaximizedWindows false
+kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
+kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key theme Breeze
+kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key NoPlugin false
+kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight IAX
+kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft M
+kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key BorderSize Normal
+kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key BorderSizeAuto false
+echo "[Plasma] Breeze : réduire, agrandir/restaurer, fermer."
+
 mkdir -p "$FB" "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 700 "$FB" "$XDG_RUNTIME_DIR"
 export XAUTHORITY="$FB/Xauthority"
@@ -97,39 +126,106 @@ if [ "$READY" != 1 ]; then
     exit 1
 fi
 echo "[SDL] Affichage $DISPLAY prêt."
-python3 /root/sdl-input.py "$FB" &
-IP=$!
-dbus-run-session -- bash -c '
-    startplasma-x11 &
-    plasma=$!
-    trap "kill -TERM $plasma 2>/dev/null || true" EXIT
-    # Plasma can launch even if KWin failed; wait for an EWMH window manager.
-    for i in $(seq 1 20); do
-        if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -Eq "0x[1-9a-fA-F][0-9a-fA-F]*"; then
-            echo "[Plasma] Gestionnaire de fenêtres actif."
-            break
-        fi
-        kill -0 "$plasma" 2>/dev/null || exit 1
-        sleep 1
+# Start KWin inside the same D-Bus session BEFORE opening Plasma applications.
+# Check an actual decorated test window, not just the WM root property.
+dbus-run-session -- bash -s <<'DDD_DESKTOP' &
+set -u
+wm=
+plasma=
+probe=
+input=
+cleanup_desktop() {
+    for pid in "$input" "$probe" "$plasma" "$wm"; do
+        [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
     done
-    if ! xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -Eq "0x[1-9a-fA-F][0-9a-fA-F]*"; then
-        echo "[Plasma] Relance de KWin X11 sans composition."
-        kwin_x11 --replace > "$DDD_SESSION_DIR/kwin.log" 2>&1 &
-        sleep 3
-        if ! xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -Eq "0x[1-9a-fA-F][0-9a-fA-F]*"; then
-            echo "[Plasma] KWin non détecté. Journal :"
-            cat "$DDD_SESSION_DIR/kwin.log" || true
+}
+trap cleanup_desktop EXIT
+trap 'exit 130' TERM INT
+export KDEWM=kwin_x11
+export QT_QUICK_BACKEND=software
+export KWIN_COMPOSE=N
+# Avoid X11 synchronization features that may be missing on Xvfb.
+export KWIN_X11_NO_SYNC=1
+has_wm() {
+    local wid
+    wid=$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -oE '0x[0-9a-fA-F]+' | tail -1)
+    [ -n "$wid" ] && [ "$wid" != 0x0 ] && xprop -id "$wid" _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -Fq "$wid"
+}
+check_decoration() {
+    local wid top
+    xterm -T DDD-decoration-probe -geometry 20x3+20+20 -e sleep 25 >/dev/null 2>&1 &
+    probe=$!
+    for i in $(seq 1 20); do
+        wid=$(xwininfo -root -tree 2>/dev/null | awk '/"DDD-decoration-probe"/ {print $1; exit}')
+        if [ -n "$wid" ]; then
+            top=$(xprop -id "$wid" _NET_FRAME_EXTENTS 2>/dev/null | awk -F '[=,]' 'NF>=5 {gsub(/[[:space:]]/,"",$4); print $4}')
+            if [[ "$top" =~ ^[0-9]+$ ]] && [ "$top" -gt 0 ]; then
+                kill "$probe" 2>/dev/null || true
+                wait "$probe" 2>/dev/null || true
+                probe=
+                return 0
+            fi
         fi
+        sleep 0.4
+    done
+    kill "$probe" 2>/dev/null || true
+    wait "$probe" 2>/dev/null || true
+    probe=
+    return 1
+}
+start_wm() {
+    kwin_x11 --replace > "$DDD_SESSION_DIR/kwin.log" 2>&1 &
+    wm=$!
+    for i in $(seq 1 25); do
+        has_wm && return 0
+        kill -0 "$wm" 2>/dev/null || return 1
+        sleep 0.4
+    done
+    return 1
+}
+if ! start_wm || ! check_decoration; then
+    echo "[Plasma] KWin ou Breeze non opérationnel ; journal :"
+    cat "$DDD_SESSION_DIR/kwin.log" || true
+    if [ -n "$wm" ]; then
+        kill -TERM "$wm" 2>/dev/null || true
+        wait "$wm" 2>/dev/null || true
+        wm=
     fi
-    wait "$plasma"
-' &
+    # Retry after reinstalling only if the package is damaged/missing.
+    echo "[Plasma] Nouvelle tentative KWin."
+    if ! start_wm || ! check_decoration; then
+        echo "[Plasma] Échec des décorations natives. Journal KWin :"
+        cat "$DDD_SESSION_DIR/kwin.log" || true
+        exit 1
+    fi
+fi
+echo "[Plasma] Décorations de fenêtres vérifiées (_NET_FRAME_EXTENTS)."
+startplasma-x11 &
+plasma=$!
+# Plasma may replace the prestarted KWin; confirm decorations after startup.
+for i in $(seq 1 15); do
+    kill -0 "$plasma" 2>/dev/null || exit 1
+    if xprop -root _NET_CLIENT_LIST 2>/dev/null | grep -Eq '0x[1-9a-fA-F][0-9a-fA-F]*'; then break; fi
+    sleep 0.5
+done
+if ! has_wm || ! check_decoration; then
+    echo "[Plasma] Restauration de KWin après démarrage Plasma."
+    start_wm && check_decoration || {
+        cat "$DDD_SESSION_DIR/kwin.log" || true
+        exit 1
+    }
+fi
+python3 /root/sdl-input.py "$DDD_SESSION_DIR" &
+input=$!
+wait -n "$plasma" "$input"
+DDD_DESKTOP
 PP=$!
 # Explicit graceful shutdown request from Android.
 (
     while [ ! -e "$FB/stop.request" ]; do sleep 0.25; done
 ) &
 WP=$!
-wait -n "$XP" "$IP" "$PP" "$WP" || true
+wait -n "$XP" "$PP" "$WP" || true
 if [ ! -e "$FB/stop.request" ]; then
     echo "[SDL] Un composant de la session s'est arrêté."
     exit 1

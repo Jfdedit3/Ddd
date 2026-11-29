@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         btnStop.setOnClickListener { stopSession() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { logScroll.fullScroll(android.view.View.FOCUS_DOWN) }
         updateButtons()
-        appendLog("Ubuntu Plasma 1.7 — jusqu'à 64 connexions parallèles, image préinstallée, sans installation APT.")
+        appendLog("Ubuntu Plasma 1.7.1 — jusqu'à 64 connexions parallèles, image préinstallée, sans installation APT.")
     }
 
     private fun updateButtons() {
@@ -101,7 +101,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 val connection = withContext(Dispatchers.IO) {
                     var result: List<String>? = null
-                    repeat(150) {
+                    repeat(600) {
                         if (!session.isRunning) error("Le serveur X11 s'est arrêté.")
                         if (framebuffer.isFile && framebuffer.length() > 128 && readyFile.isFile) {
                             val fields = runCatching { readyFile.readText().trim().split(" ") }.getOrNull()
