@@ -511,6 +511,8 @@ class RootfsInstaller(
             "steam-arm64-install.py" to "usr/local/lib/ddd/steam-arm64-install.py",
             "ddd-steam.sh" to "usr/local/bin/ddd-steam",
             "ddd-runtime.sh" to "usr/local/bin/ddd-runtime",
+            "ddd-probe.sh" to "usr/local/bin/ddd-probe",
+            "shm-probe.py" to "usr/local/lib/ddd/shm-probe.py",
             "ddd-store.sh" to "usr/local/bin/ddd-store",
             "ddd-store.py" to "usr/local/lib/ddd/store.py",
             "ddd-store.desktop" to "usr/share/applications/ddd-store.desktop"
@@ -528,6 +530,14 @@ class RootfsInstaller(
             context.assets.open("xclipse/$name").use { input ->
                 FileOutputStream(layerFile).use { output -> input.copyTo(output) }
             }
+        }
+        for (name in listOf("vulkan-probe", "fex-probe-x86_64")) {
+            val probe = File(destination, "usr/local/lib/ddd/$name")
+            probe.parentFile?.mkdirs()
+            context.assets.open("compat/$name").use { input ->
+                FileOutputStream(probe).use { output -> input.copyTo(output) }
+            }
+            probe.setExecutable(true)
         }
         val steamCompat = File(destination, "usr/local/lib/ddd/libddd-webhelper.so")
         steamCompat.parentFile?.mkdirs()

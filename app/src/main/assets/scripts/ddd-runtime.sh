@@ -70,14 +70,14 @@ vulkan_env(){
     test -s "$dir/icd.json" || fail "Lance ddd-runtime install vulkan"
     test -f /vendor/lib64/hw/vulkan.samsung.so || fail "HAL Vulkan Samsung introuvable"
     test ! -e /dev/mali0 || fail "GPU Mali détecté, route Xclipse non applicable"
-    for node in /dev/dri/renderD*; do
+    for node in /dev/dri/renderD* $(printf "/dev/dri/renderD%s\n" $(seq 128 191)); do
         [[ -c "$node" && -r "$node" && -w "$node" ]] || continue
         if grep -qx 'DRIVER=sgpu' "/sys/class/drm/${node##*/}/device/uevent" 2>/dev/null || [[ "$(basename "$(readlink "/sys/class/drm/${node##*/}/device/driver" 2>/dev/null || true)")" == sgpu ]]; then
             found=$node; break
         fi
     done
     test -n "$found" || fail "Noeud DRM sgpu inaccessible à Ddd (permissions Android)"
-    export HYBRIS_ANDROID_SDK_VERSION="$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)"
+    export HYBRIS_ANDROID_SDK_VERSION="${DDD_ANDROID_SDK:-$(/system/bin/getprop ro.build.version.sdk 2>/dev/null || true)}"
     [[ "$HYBRIS_ANDROID_SDK_VERSION" =~ ^[0-9]+$ ]] || fail "Version SDK Android inconnue"
     export HYBRIS_VULKAN_HAL=/vendor/lib64/hw/vulkan.samsung.so
     export HYBRIS_LINKER_DIR="$dir/lib/libhybris/linker"
@@ -111,6 +111,8 @@ case "${1:-help}" in
         test -d "$root" && test -e "$root/lib64/ld-linux-x86-64.so.2" || fail "Rootfs x86-64 extrait requis"
         export FEX_ROOTFS="$root" PATH="$prefix/bin:$PATH" LD_LIBRARY_PATH="$prefix/lib"
         exec "$prefix/bin/FEX" "$@";;
+    vulkan-probe)
+        vulkan_env; exec /usr/local/lib/ddd/vulkan-probe;;
     vulkan-info)
         command -v vulkaninfo >/dev/null || { apt-get update && apt-get install -y --no-remove vulkan-tools; }
         vulkan_env; vulkaninfo --summary;;

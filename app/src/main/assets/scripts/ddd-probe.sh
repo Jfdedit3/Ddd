@@ -1,0 +1,26 @@
+#!/bin/bash
+set -u
+echo "=== DDD runtime probe $(date -Iseconds) ==="
+echo "Linux: $(uname -m); glibc: $(getconf GNU_LIBC_VERSION)"
+echo "Android SDK: ${DDD_ANDROID_SDK:-unknown}"
+python3 /usr/local/lib/ddd/shm-probe.py; echo "shm_exit=$?"
+echo "=== Vulkan ==="
+timeout -k 2 15 ddd-runtime vulkan-probe
+echo "vulkan_exit=$?"
+echo "=== FEX ==="
+prefix=/opt/ddd-runtime/fex-fex-2610-r5/usr/local
+if [[ -x "$prefix/bin/FEX" ]]; then
+    export LD_LIBRARY_PATH="$prefix/lib" PATH="$prefix/bin:$PATH"
+    for bin in FEX FEXServer; do /lib/ld-linux-aarch64.so.1 --list "$prefix/bin/$bin"; done
+    scratch=$(mktemp -d /tmp/ddd-fex-probe.XXXXXX)
+    mkdir -p "$scratch/bin"
+    cp /usr/local/lib/ddd/fex-probe-x86_64 "$scratch/bin/probe"
+    export FEX_ROOTFS="$scratch"
+    timeout -k 2 20 "$prefix/bin/FEX" "$scratch/bin/probe"
+    rc=$?
+    echo "fex_static_exit=$rc"
+    rm -rf "$scratch"
+else
+    echo "FEX absent"
+fi
+echo "=== END ==="

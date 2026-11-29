@@ -186,6 +186,14 @@ jobs:
             exit 1
           fi
           bash -n app/src/main/assets/scripts/ddd-runtime.sh
+          bash -n app/src/main/assets/scripts/ddd-probe.sh
+          bash -n app/src/main/assets/scripts/ddd-steam.sh
+          bash -n app/src/main/assets/scripts/start-plasma.sh
+          python3 app/src/main/assets/scripts/shm-probe.py
+          aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -I"$WORK/headers/include" tools/diagnostics/vulkan-probe.c -ldl -o app/src/main/assets/compat/vulkan-probe
+          cc -nostdlib -static -Wl,--build-id=none tools/diagnostics/fex-probe.S -o app/src/main/assets/compat/fex-probe-x86_64
+          readelf -h app/src/main/assets/compat/fex-probe-x86_64 | grep -q 'X86-64'
+          app/src/main/assets/compat/fex-probe-x86_64
           bash -n app/src/main/assets/scripts/ddd-store.sh
           python3 -m py_compile app/src/main/assets/scripts/ddd-store.py
 

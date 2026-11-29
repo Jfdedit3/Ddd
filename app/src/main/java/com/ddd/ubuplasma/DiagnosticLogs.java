@@ -231,7 +231,7 @@ public final class DiagnosticLogs {
                     Arrays.sort(sessions, Comparator.comparingLong(File::lastModified).reversed());
                     for (int i=0;i<Math.min(3,sessions.length);i++) {
                         String session=sessions[i].getName();
-                        for (String name : new String[]{"xvfb.log","kwin.log","plasma.log","input.log"})
+                        for (String name : new String[]{"xvfb.log","kwin.log","plasma.log","input.log","runtime-probe.log"})
                             add(zip,root,"tmp/"+session+"/"+name,"sessions/"+session+"/"+name,notes);
                     }
                 }

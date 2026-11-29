@@ -32,3 +32,7 @@ A user-started Android foreground service owns PRoot/Plasma independently of the
 
 ## 1.14 — Ddd Store and PC keyboard
 Ddd Store uses configured APT repositories on ARM64, with curated applications, package search, install/remove, and live logs. First launch installs python3-tk if needed. The SDL menu offers separate Android and PC keyboards, including AZERTY/QWERTY letter arrangements, modifiers and function keys. No Snap or APK support. Device validation required.
+
+
+## 1.15 — log-driven fixes
+Plasma uses script startup instead of systemd, PRoot shared-memory bind avoids target symlink dereferencing, and Steam checks POSIX shared memory across processes and installs missing Vulkan loader/PCI tools. A session background probe records actual Vulkan GPU enumeration and static x86-64 execution via FEX; Steam selects the Samsung ICD only if the Vulkan probe succeeds. These checks do not establish X11 Vulkan presentation or full FEX graphics support. Existing rootfs preserved.

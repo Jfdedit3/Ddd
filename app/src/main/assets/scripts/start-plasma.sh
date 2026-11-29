@@ -64,6 +64,8 @@ if ! dpkg-query -W -f='${Status}' qml-module-org-kde-kcm 2>/dev/null | grep -qx 
 fi
 command -v kwin_x11 >/dev/null
 command -v kwriteconfig5 >/dev/null
+# No systemd user manager under PRoot.
+kwriteconfig5 --file startkderc --group General --key systemdBoot false
 
 # Android is responsible for locking the physical device. The root account
 # inside PRoot has no usable PAM login; automatic KDE locking can trap users.
@@ -174,7 +176,7 @@ echo "[SDL] Affichage $DISPLAY prêt."
 if command -v xset >/dev/null; then
     xset s off || true
     xset s noblank || true
-    xset -dpms || true
+    if xdpyinfo -queryExtensions 2>/dev/null | grep -q "DPMS"; then xset -dpms || true; fi
 fi
 # Start KWin inside the same D-Bus session BEFORE opening Plasma applications.
 # Check an actual decorated test window, not just the WM root property.
@@ -274,6 +276,7 @@ if [ ! -e "$HOME/.config/.ddd-panel-v1" ]; then
 fi
 python3 /root/sdl-input.py "$DDD_SESSION_DIR" > "$DDD_SESSION_DIR/input.log" 2>&1 &
 input=$!
+/usr/local/bin/ddd-probe > "$DDD_SESSION_DIR/runtime-probe.log" 2>&1 &
 # Notifications requested by Android; send via the desktop's own D-Bus session.
 (
     while [ ! -e "$DDD_SESSION_DIR/stop.request" ]; do

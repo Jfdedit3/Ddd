@@ -76,7 +76,7 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
             "-r", rootfs.absolutePath,
             "-w", "/root",
             "-b", "/dev",
-            "-b", "${guestShm.absolutePath}:/dev/shm",
+            "-b", "${guestShm.absolutePath}:/dev/shm!",
             "-b", "/proc",
             "-b", "/sys",
             "-b", "/system",
@@ -91,6 +91,7 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "TERM=xterm-256color",
             "LANG=C.UTF-8",
+            "DDD_ANDROID_SDK=${android.os.Build.VERSION.SDK_INT}",
             "DEBIAN_FRONTEND=noninteractive",
             "/bin/bash", "-c", command
         )

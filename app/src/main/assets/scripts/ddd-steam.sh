@@ -86,6 +86,8 @@ if ! locale -a 2>/dev/null | grep -qi '^en_US\.utf8$'; then
     packages+=(locales)
 fi
 if ! command -v lsof >/dev/null; then packages+=(lsof); fi
+if ! command -v lspci >/dev/null; then packages+=(pciutils); fi
+if ! dpkg-query -W -f='${Status}' libvulkan1 2>/dev/null | grep -qx "install ok installed"; then packages+=(libvulkan1); fi
 if [ "${#packages[@]}" -gt 0 ]; then
     echo "[DDD Steam] Installation des dépendances : ${packages[*]}"
     # Do not pass Steam's libraries into system tools.
@@ -121,7 +123,18 @@ if ! pgrep -x steam >/dev/null && ! pgrep -x steamwebhelper >/dev/null; then
         rm -f "$ROOT/config/htmlcache/$lock"
     done
 fi
-if [ -w /dev/shm ]; then echo "[DDD Steam] /dev/shm accessible." | tee -a "$LOG"; fi
+if ! env -u LD_LIBRARY_PATH python3 /usr/local/lib/ddd/shm-probe.py >> "$LOG" 2>&1; then
+    echo "[DDD Steam] Échec mémoire partagée : voir $LOG" | tee -a "$LOG"
+    exit 1
+fi
+echo "[DDD Steam] POSIX shm validé." | tee -a "$LOG"
+if timeout -k 2 15 env -u LD_LIBRARY_PATH ddd-runtime vulkan-probe >> "$LOG" 2>&1; then
+    echo "[DDD Steam] Vulkan matériel détecté." | tee -a "$LOG"
+    GPU_RUN=(ddd-runtime vulkan)
+else
+    echo "[DDD Steam] Vulkan matériel non disponible, lancement sans ICD forcé." | tee -a "$LOG"
+    GPU_RUN=()
+fi
 PRELOAD=/usr/local/lib/ddd/libddd-webhelper.so
 if [ ! -s "$PRELOAD" ]; then
     echo "[DDD Steam] Bibliothèque de compatibilité webhelper absente." | tee -a "$LOG"
@@ -133,4 +146,4 @@ if [ "${1:-}" = --diagnostic ]; then
     export LD_DEBUG=libs,versions
     export LD_DEBUG_OUTPUT="$HOME/ddd-steam-loader"
 fi
-env LD_PRELOAD="$PRELOAD${LD_PRELOAD:+:$LD_PRELOAD}" "$CLIENT/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu -cef-disable-gpu-compositing "$@" 2>&1 | tee -a "$LOG"
+"${GPU_RUN[@]}" env LIBGL_ALWAYS_SOFTWARE=1 LD_PRELOAD="$PRELOAD${LD_PRELOAD:+:$LD_PRELOAD}" "$CLIENT/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu -cef-disable-gpu-compositing "$@" 2>&1 | tee -a "$LOG"
