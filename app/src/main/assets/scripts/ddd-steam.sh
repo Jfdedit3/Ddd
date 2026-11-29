@@ -150,6 +150,28 @@ else
     echo "[DDD Steam] Vulkan matériel non disponible, lancement sans ICD forcé." | tee -a "$LOG"
     GPU_RUN=()
 fi
+# The native client tries to resolve XRRGetOutputInfo through a global lookup.
+# Expose the actual system library; no synthetic display information.
+XRANDR=/usr/lib/aarch64-linux-gnu/libXrandr.so.2
+if [ -r "$XRANDR" ]; then
+    if timeout -k 2 8 env -u LD_LIBRARY_PATH python3 /usr/local/bin/ddd-xrandr-probe >> "$LOG" 2>&1; then
+        echo "[DDD Steam] XRandR real output PASS" | tee -a "$LOG"
+        # Some clients look for an unversioned SONAME. Keep the alias private.
+        COMPAT="$HOME/.local/state/ddd/steam-libs"
+        mkdir -p "$COMPAT"
+        ln -sfn "$XRANDR" "$COMPAT/libXrandr.so"
+        export LD_LIBRARY_PATH="$COMPAT:$LD_LIBRARY_PATH"
+        XRANDR_PRELOAD="$XRANDR:"
+    else
+        echo "[DDD Steam] XRandR test failed; see diagnostics." | tee -a "$LOG"
+        XRANDR_PRELOAD=
+    fi
+else
+    XRANDR_PRELOAD=
+fi
+# Keep a real directory for dumps, without deleting existing dumps or following symlinks.
+if [ ! -e /tmp/dumps ] && [ ! -L /tmp/dumps ]; then mkdir -m 700 /tmp/dumps || true; fi
+if [ -d /tmp/dumps ] && [ ! -L /tmp/dumps ]; then chmod 700 /tmp/dumps || true; fi
 PRELOAD=/usr/local/lib/ddd/libddd-webhelper.so
 if [ ! -s "$PRELOAD" ]; then
     echo "[DDD Steam] Bibliothèque de compatibilité webhelper absente." | tee -a "$LOG"
@@ -161,4 +183,8 @@ if [ "${1:-}" = --diagnostic ]; then
     export LD_DEBUG=libs,versions
     export LD_DEBUG_OUTPUT="$HOME/ddd-steam-loader"
 fi
-"${GPU_RUN[@]}" env LIBGL_ALWAYS_SOFTWARE=1 LD_PRELOAD="$PRELOAD${LD_PRELOAD:+:$LD_PRELOAD}" "$CLIENT/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu -cef-disable-gpu-compositing "$@" 2>&1 | tee -a "$LOG"
+set +e
+"${GPU_RUN[@]}" env LIBGL_ALWAYS_SOFTWARE=1 LD_PRELOAD="$XRANDR_PRELOAD$PRELOAD${LD_PRELOAD:+:$LD_PRELOAD}" "$CLIENT/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu -cef-disable-gpu-compositing "$@" 2>&1 | tee -a "$LOG"
+rc=${PIPESTATUS[0]}
+echo "[DDD Steam] Client exit=$rc" | tee -a "$LOG"
+exit "$rc"

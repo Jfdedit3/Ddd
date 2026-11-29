@@ -13,3 +13,5 @@ Version 2.2: The verified rootfs is published in ordered 1 GiB parts, each with 
 2.7 repairs the existing Plasma 6 bottom panel once, preserving widget configurations and pinned apps, using the documented widget index and fill-length API. It backs up the original panel configuration and exports panel.log. No rootfs change.
 
 2.8 fixes startup when the optional dynamic FEX probe asset is missing. The probe is packaged as a .bin and its exact bytes, panel and audio scripts are checked inside both APK variants. Steam's missing data symlink is restored without deleting user directories. The console reports the installed APK version.
+
+2.9 creates the Android playback sink directly inside PipeWire using a server-side adapter, waits for the actual sink and monitor, and uses the real XRandR system library for Steam after a successful output probe. Steam GPU topology was already confirmed on 2.8. Actual sound, Steam UI and Direct3D workloads require device validation.

@@ -26,6 +26,28 @@ access.rules = [
     }
 ]
 EOF
+# Create the sink inside the PipeWire server, avoiding the failing client-side
+# module-null-sink creation. This configuration is confined to the guest.
+cat > "$HOME/.config/pipewire/pipewire.conf.d/92-ddd-android-sink.conf" <<'EOF'
+context.objects = [
+    { factory = adapter
+      args = {
+        factory.name = support.null-audio-sink
+        node.name = ddd_android
+        node.description = "Android"
+        media.class = "Audio/Sink"
+        audio.rate = 48000
+        audio.position = [ FL FR ]
+        monitor.channel-volumes = true
+        adapter.auto-port-config = {
+            mode = dsp
+            monitor = true
+            position = preserve
+        }
+      }
+    }
+]
+EOF
 pids=()
 cleanup(){ for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done; }
 trap cleanup EXIT
@@ -50,10 +72,26 @@ for i in $(seq 1 15); do
 done
 [ "$ready" = 1 ] || { echo "Pulse protocol FAIL"; exit 1; }
 echo "Pulse protocol PASS"
-if ! timeout -k 1 8 pactl load-module module-null-sink sink_name=ddd_android sink_properties=device.description=Android rate=48000 channels=2; then
-    echo "Android virtual sink creation FAIL"; exit 1
+sink_ready=0
+for i in $(seq 1 20); do
+    if timeout -k 1 3 pactl list short sinks | awk '$2=="ddd_android"{found=1} END{exit !found}'; then
+        sink_ready=1
+        break
+    fi
+    sleep 1
+done
+if [ "$sink_ready" != 1 ]; then
+    echo "Server-side Android sink FAIL"
+    timeout -k 1 5 pw-cli ls Node || true
+    timeout -k 1 5 wpctl status || true
+    exit 1
 fi
+echo "Server-side Android sink PASS"
 timeout -k 1 5 pactl set-default-sink ddd_android || exit 1
+if ! timeout -k 1 5 pactl list short sources | awk '$2=="ddd_android.monitor"{found=1} END{exit !found}'; then
+    echo "Android monitor source FAIL"; exit 1
+fi
+echo "Android monitor source PASS"
 timeout -k 1 5 pactl list short sinks || true
 timeout -k 1 5 pactl list short sources || true
 echo "Android virtual sink configured"

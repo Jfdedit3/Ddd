@@ -526,6 +526,7 @@ class RootfsInstaller(
             "install-default-apps.sh" to "usr/local/bin/ddd-install-apps",
             "steam-arm64-install.py" to "usr/local/lib/ddd/steam-arm64-install.py",
             "ddd-steam.sh" to "usr/local/bin/ddd-steam",
+            "ddd-xrandr-probe.py" to "usr/local/bin/ddd-xrandr-probe",
             "ddd-runtime.sh" to "usr/local/bin/ddd-runtime",
             "ddd-probe.sh" to "usr/local/bin/ddd-probe",
             "ddd-netmanager.py" to "usr/local/bin/ddd-netmanager",

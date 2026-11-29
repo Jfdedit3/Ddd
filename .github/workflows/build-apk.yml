@@ -230,7 +230,7 @@ jobs:
           tar -tzf app/src/main/assets/compat/fex-dynamic-probe.bin > "$RUNNER_TEMP/fex-dynamic-entries.txt"
           grep -Fx "./bin/dynamic-probe" "$RUNNER_TEMP/fex-dynamic-entries.txt"
           rm -rf "$DYNAMIC"
-          python3 -m py_compile app/src/main/assets/scripts/ddd-audio-stream.py
+          python3 -m py_compile app/src/main/assets/scripts/ddd-audio-stream.py app/src/main/assets/scripts/ddd-xrandr-probe.py
           bash -n app/src/main/assets/scripts/ddd-store.sh
           python3 -m py_compile app/src/main/assets/scripts/ddd-store.py
 
