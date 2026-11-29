@@ -11,6 +11,21 @@ if [ ! -x "$CLIENT/steam" ] || [ ! -s "$CLIENT/steamui.so" ]; then
     python3 /usr/local/lib/ddd/steam-arm64-install.py
 fi
 test -s "$CLIENT/steamui.so" || { echo "steamui.so absent après réparation"; exit 1; }
+# Restore the Steam data link before entering the client, including older installs.
+# Never delete or overwrite a user's real Steam directory or an existing valid link.
+mkdir -p "$HOME/.steam"
+DATA_LINK="$HOME/.steam/steam"
+if [ -L "$DATA_LINK" ] && [ ! -e "$DATA_LINK" ]; then
+    mv -T "$DATA_LINK" "$DATA_LINK.ddd-broken-$(date +%s)"
+fi
+if [ ! -e "$DATA_LINK" ] && [ ! -L "$DATA_LINK" ]; then
+    ln -s "$ROOT" "$DATA_LINK"
+fi
+if [ ! -d "$DATA_LINK" ] || [ "$(realpath "$DATA_LINK")" != "$(realpath "$ROOT")" ]; then
+    echo "[DDD Steam] Le chemin $DATA_LINK ne pointe pas vers le client Ddd; données existantes préservées." | tee -a "$LOG"
+    exit 1
+fi
+echo "[DDD Steam] Data link PASS: $(realpath "$DATA_LINK")" | tee -a "$LOG"
 export LD_LIBRARY_PATH="$CLIENT:$CLIENT/panorama:$ROOT/linuxarm64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export LIBGL_ALWAYS_SOFTWARE=1 XDG_SESSION_TYPE=x11
 export STEAM_RUNTIME=1

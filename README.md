@@ -11,3 +11,5 @@ Version 2.2: The verified rootfs is published in ordered 1 GiB parts, each with 
 2.6 adds authenticated loopback-only PCM playback from a private PipeWire/Pulse sink to Android AudioTrack (no microphone access), corrects guest-private PipeWire access and adds a minimal dynamically linked x86-64 libc FEX smoke test. Remaining systemd/udev/UPower/BlueZ limitations are inherent to non-root PRoot; no fake success is reported. Actual sound and dynamic FEX execution require device testing.
 
 2.7 repairs the existing Plasma 6 bottom panel once, preserving widget configurations and pinned apps, using the documented widget index and fill-length API. It backs up the original panel configuration and exports panel.log. No rootfs change.
+
+2.8 fixes startup when the optional dynamic FEX probe asset is missing. The probe is packaged as a .bin and its exact bytes, panel and audio scripts are checked inside both APK variants. Steam's missing data symlink is restored without deleting user directories. The console reports the installed APK version.

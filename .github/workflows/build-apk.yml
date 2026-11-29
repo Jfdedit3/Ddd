@@ -225,7 +225,10 @@ jobs:
           dpkg-query -W libc6 > "$DYNAMIC/usr/share/doc/libc6/ddd-build-version"
           printf '%s\n' 'Glibc corresponding source: https://launchpad.net/ubuntu/+source/glibc' > "$DYNAMIC/usr/share/doc/libc6/source-url"
           "$DYNAMIC/lib64/ld-linux-x86-64.so.2" --library-path "$DYNAMIC/lib/x86_64-linux-gnu" "$DYNAMIC/bin/dynamic-probe"
-          tar -czf app/src/main/assets/compat/fex-dynamic-probe.tar.gz -C "$DYNAMIC" .
+          tar -czf app/src/main/assets/compat/fex-dynamic-probe.bin -C "$DYNAMIC" .
+          test -s app/src/main/assets/compat/fex-dynamic-probe.bin
+          tar -tzf app/src/main/assets/compat/fex-dynamic-probe.bin > "$RUNNER_TEMP/fex-dynamic-entries.txt"
+          grep -Fx "./bin/dynamic-probe" "$RUNNER_TEMP/fex-dynamic-entries.txt"
           rm -rf "$DYNAMIC"
           python3 -m py_compile app/src/main/assets/scripts/ddd-audio-stream.py
           bash -n app/src/main/assets/scripts/ddd-store.sh
@@ -239,6 +242,12 @@ jobs:
         run: |
           set -euo pipefail
           for APK in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            unzip -p "$APK" assets/compat/fex-dynamic-probe.bin > "$RUNNER_TEMP/fex-apk-probe.bin"
+            cmp app/src/main/assets/compat/fex-dynamic-probe.bin "$RUNNER_TEMP/fex-apk-probe.bin"
+            for ASSET in ddd-panel.sh ddd-audio.sh ddd-audio-stream.py ddd-probe.sh; do
+              unzip -p "$APK" "assets/scripts/$ASSET" > "$RUNNER_TEMP/$ASSET"
+              cmp "app/src/main/assets/scripts/$ASSET" "$RUNNER_TEMP/$ASSET"
+            done
             for LIB in libproot.so libproot-loader.so libtalloc.so libandroid-shmem.so libSDL2.so libddd_sdl.so; do
               unzip -l "$APK" "lib/arm64-v8a/$LIB" | grep -F "lib/arm64-v8a/$LIB"
               unzip -p "$APK" "lib/arm64-v8a/$LIB" > "/tmp/$LIB"

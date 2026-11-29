@@ -82,7 +82,7 @@ class MainActivity : AppCompatActivity() {
         }
         UpdateMonitor.checkNow(this)
         updateButtons()
-        appendLog("Ubuntu Plasma 1.15 — Ddd Store et clavier PC.")
+        appendLog("Ddd ${packageManager.getPackageInfo(packageName, 0).versionName} — Ubuntu Plasma, Ddd Store et clavier PC.")
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

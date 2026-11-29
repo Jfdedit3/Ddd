@@ -555,13 +555,26 @@ class RootfsInstaller(
                 FileOutputStream(layerFile).use { output -> input.copyTo(output) }
             }
         }
-        for (name in listOf("vulkan-probe", "fex-probe-x86_64", "fex-dynamic-probe.tar.gz")) {
+        for (name in listOf("vulkan-probe", "fex-probe-x86_64")) {
             val probe = File(destination, "usr/local/lib/ddd/$name")
             probe.parentFile?.mkdirs()
             context.assets.open("compat/$name").use { input ->
                 FileOutputStream(probe).use { output -> input.copyTo(output) }
             }
             probe.setExecutable(true)
+        }
+        // Optional smoke-test data must never prevent the desktop from starting.
+        val dynamicProbe = File(destination, "usr/local/lib/ddd/fex-dynamic-probe.tar.gz")
+        val tempProbe = File(dynamicProbe.parentFile, dynamicProbe.name + ".new")
+        try {
+            context.assets.open("compat/fex-dynamic-probe.bin").use { input ->
+                FileOutputStream(tempProbe).use { output -> input.copyTo(output) }
+            }
+            check(tempProbe.length() > 0L) { "Archive FEX vide" }
+            Files.move(tempProbe.toPath(), dynamicProbe.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: Exception) {
+            tempProbe.delete()
+            log("[FEX] Test dynamique facultatif indisponible : ${e.message}. Ubuntu démarre normalement.")
         }
         val steamCompat = File(destination, "usr/local/lib/ddd/libddd-webhelper.so")
         steamCompat.parentFile?.mkdirs()

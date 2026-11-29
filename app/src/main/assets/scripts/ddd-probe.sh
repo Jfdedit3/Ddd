@@ -32,7 +32,9 @@ if [[ -x "$prefix/bin/FEX" ]]; then
     timeout -k 2 20 ddd-runtime fex-exec "$scratch/bin/probe"
     rc=$?
     echo "fex_static_exit=$rc"
-    if tar -xzf /usr/local/lib/ddd/fex-dynamic-probe.tar.gz -C "$scratch"; then
+    if [[ ! -s /usr/local/lib/ddd/fex-dynamic-probe.tar.gz ]]; then
+        echo "fex_dynamic_exit=skipped_missing_optional_asset"
+    elif tar -xzf /usr/local/lib/ddd/fex-dynamic-probe.tar.gz -C "$scratch"; then
         timeout -k 2 30 ddd-runtime fex-exec "$scratch/bin/dynamic-probe"
         echo "fex_dynamic_exit=$?"
     else
