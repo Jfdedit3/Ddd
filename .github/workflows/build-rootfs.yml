@@ -7,12 +7,14 @@ on:
     paths:
       - '.github/workflows/build-rootfs.yml'
       - 'app/src/main/assets/scripts/bootstrap.sh'
+      - 'app/src/main/assets/scripts/install-default-apps.sh'
+      - 'app/src/main/assets/scripts/steam-arm64-install.py'
 
 permissions:
   contents: write
 
 concurrency:
-  group: ddd-rootfs-jammy-v1
+  group: ddd-rootfs-jammy-v2
   cancel-in-progress: false
 
 jobs:
@@ -21,7 +23,7 @@ jobs:
     timeout-minutes: 45
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: rootfs-sdl-jammy-v1
+      TAG: rootfs-sdl-jammy-v2
     steps:
       - uses: actions/checkout@v4
       - name: Check existing release
@@ -47,6 +49,12 @@ jobs:
           docker exec ddd-rootfs bash /tmp/bootstrap.sh
           docker exec -e DEBIAN_FRONTEND=noninteractive ddd-rootfs apt-get install -y --no-install-recommends konsole dolphin fonts-dejavu-core
           docker exec ddd-rootfs bash -euc 'command -v startplasma-x11; command -v Xvfb; command -v python3; python3 -c "import ctypes; ctypes.CDLL(\"libXtst.so.6\")"; dpkg --audit; apt-get check; apt-get clean; rm -rf /var/lib/apt/lists/* /tmp/bootstrap.sh /var/cache/apt/archives/*.deb; mkdir -p /tmp /var/tmp; chmod 1777 /tmp /var/tmp'
+          docker exec ddd-rootfs mkdir -p /usr/local/lib/ddd
+          docker cp app/src/main/assets/scripts/install-default-apps.sh ddd-rootfs:/usr/local/bin/ddd-install-apps
+          docker cp app/src/main/assets/scripts/steam-arm64-install.py ddd-rootfs:/usr/local/lib/ddd/steam-arm64-install.py
+          docker exec ddd-rootfs chmod 755 /usr/local/bin/ddd-install-apps
+          docker exec ddd-rootfs /usr/local/bin/ddd-install-apps ci
+          docker exec ddd-rootfs bash -euc 'test -x /usr/bin/brave-browser; test -x /root/.local/share/Steam/steamrtarm64/steam; apt-get clean; rm -rf /var/lib/apt/lists/*'
           docker stop ddd-rootfs
           mkdir -p dist
           docker export ddd-rootfs | pigz -5 > dist/ubuntu-plasma-arm64.tar.gz
@@ -59,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --target "$GITHUB_SHA" --draft --title "Ubuntu Plasma ARM64 rootfs v1" --notes "Ubuntu 22.04 ARM64 with KDE Plasma, Xvfb and SDL2 input dependencies preinstalled. Used by Ddd 1.5."
+            gh release create "$TAG" --target "$GITHUB_SHA" --draft --title "Ubuntu Plasma ARM64 rootfs v2" --notes "Ubuntu 22.04 ARM64 with KDE Plasma, Xvfb and SDL2 input dependencies preinstalled. Includes Brave and experimental native Steam ARM64. Used by Ddd 1.8."
           fi
           gh release upload "$TAG" dist/ubuntu-plasma-arm64.tar.gz dist/ubuntu-plasma-arm64.tar.gz.sha256 --clobber
           gh release edit "$TAG" --draft=false --latest=false

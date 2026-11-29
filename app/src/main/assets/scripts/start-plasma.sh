@@ -217,6 +217,14 @@ if ! has_wm || ! check_decoration; then
 fi
 python3 /root/sdl-input.py "$DDD_SESSION_DIR" &
 input=$!
+# Existing Ubuntu installations receive the apps once, without blocking the desktop.
+if [ -x /usr/local/bin/ddd-install-apps ] && [ ! -e /var/lib/ddd/default-apps/auto-v1 ]; then
+    (
+        echo "[DDD] Installation automatique de Brave et Steam."
+        /usr/local/bin/ddd-install-apps auto
+        command -v kbuildsycoca5 >/dev/null && kbuildsycoca5 || true
+    ) > /root/ddd-default-apps.log 2>&1 &
+fi
 wait -n "$plasma" "$input"
 DDD_DESKTOP
 PP=$!

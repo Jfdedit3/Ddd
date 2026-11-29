@@ -32,7 +32,7 @@ class RootfsInstaller(
 
     companion object {
         private const val ROOTFS_URL =
-            "https://github.com/Jfdedit3/Ddd/releases/download/rootfs-sdl-jammy-v1/ubuntu-plasma-arm64.tar.gz"
+            "https://github.com/Jfdedit3/Ddd/releases/download/rootfs-sdl-jammy-v2/ubuntu-plasma-arm64.tar.gz"
         private const val BUFFER_SIZE = 512 * 1024
         private const val MAX_CONNECTIONS = 64
         private const val MIN_SEGMENT_SIZE = 1L * 1024 * 1024
@@ -505,6 +505,17 @@ class RootfsInstaller(
                 FileOutputStream(target).use { output -> input.copyTo(output) }
             }
             target.setExecutable(true)
+        }
+        for ((asset, relative) in listOf(
+            "install-default-apps.sh" to "usr/local/bin/ddd-install-apps",
+            "steam-arm64-install.py" to "usr/local/lib/ddd/steam-arm64-install.py"
+        )) {
+            val file = File(destination, relative)
+            file.parentFile?.mkdirs()
+            context.assets.open("scripts/$asset").use { input ->
+                FileOutputStream(file).use { output -> input.copyTo(output) }
+            }
+            file.setExecutable(true)
         }
         val updater = File(destination, "usr/local/bin/ddd-update")
         updater.parentFile?.mkdirs()

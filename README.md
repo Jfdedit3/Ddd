@@ -13,3 +13,6 @@ Build via GitHub Actions. For local builds, supply SDL source under app/src/main
 
 ## Fast installation (1.5)
 The separate Build Ubuntu Plasma rootfs workflow builds a native ARM64 Ubuntu 22.04 image with KDE Plasma and Xvfb already installed, then publishes a versioned GitHub release. Android downloads a gzip archive with resume and SHA-256 verification and extracts it; APT is not invoked on the phone. An existing unfinished rootfs is moved to a backup directory rather than deleted. The APK and rootfs workflows are independent. The rootfs release must be available before a fresh installation.
+
+## Default applications (1.8)
+Fresh installations use rootfs-sdl-jammy-v2 with Brave ARM64 and the experimental native Steam ARM64 client. Existing installations keep their data and install only missing apps once in the background at desktop start. See /root/ddd-default-apps.log; retry with ddd-install-apps. Brave's PRoot launcher disables Chromium sandboxing, which reduces security. Steam's ARM64 client is not officially supported on Android PRoot; game emulation and GPU passthrough are not included.
