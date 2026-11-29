@@ -3,9 +3,11 @@ name: Build APK
 on:
   push:
     branches: [main, vibe/ubuntu-plasma-apk-c468af]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: ddd-build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

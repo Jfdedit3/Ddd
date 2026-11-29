@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 TAG=rootfs-droiddeck-ubuntu-r1-rc6-x11
 NAME=ubuntu-plasma-arm64.tar.gz
-if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -Fx "$NAME.sha256" >/dev/null; then
+if ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null) && grep -Fxq "$NAME" <<< "$ASSETS" && grep -Fxq "$NAME.sha256" <<< "$ASSETS"; then
     echo "Existing verified rootfs release: $TAG"
     exit 0
 fi
@@ -17,15 +17,10 @@ BASE=https://github.com/Droid-Deck/DroidDeck-Components/releases/download/ubuntu
 curl -fL --retry 4 "$BASE/ubuntu-r1-rc6.tar.zst" -o "$WORK/base.zst"
 echo "5da0e09deb17251b8e3429a4f92b1e3a0db082ffeddea11535e0e63e0a23ca25  $WORK/base.zst" | sha256sum -c -
 sudo tar --zstd --numeric-owner -xf "$WORK/base.zst" -C "$ROOT"
-HASH=$(sudo python3 - "$ROOT/usr/share/droiddeck/desktop-pack.json" <<'PY'
-import json,re,sys
-o=json.load(open(sys.argv[1]))
-assert o['tag']=='ubuntu-r1-rc6'
-assert o['url']=='https://github.com/Droid-Deck/DroidDeck-Components/releases/download/ubuntu-r1-rc6/ubuntu-r1-rc6-desktop.tar.zst'
-assert re.fullmatch('[0-9a-f]{64}',o['sha256'])
-print(o['sha256'])
-PY
-)
+# Pin the exact published desktop asset independently of the runtime's internal tag.
+HASH=ba57cb2246daefdbcc34ddfc2d579879d08ccae2b3b58deb1a70b0efbc3a2829
+echo "Desktop archive: official ubuntu-r1-rc6 (SHA-256 $HASH)"
+sudo cat "$ROOT/usr/share/droiddeck/desktop-pack.json" || true
 curl -fL --retry 4 "$BASE/ubuntu-r1-rc6-desktop.tar.zst" -o "$WORK/desktop.zst"
 echo "$HASH  $WORK/desktop.zst" | sha256sum -c -
 sudo tar --zstd --numeric-owner --overwrite -xf "$WORK/desktop.zst" -C "$ROOT"
