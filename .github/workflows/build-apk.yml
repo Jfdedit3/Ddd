@@ -1,0 +1,305 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, vibe/ubuntu-plasma-apk-c468af]
+  workflow_dispatch:
+
+concurrency:
+  group: ddd-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rootfs:
+    name: Official DroidDeck Ubuntu + X11 compatibility
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare and publish verified rootfs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/rootfs/droiddeck-image.sh
+  build:
+    needs: rootfs
+    name: Build Ubuntu Plasma APK (arm64)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Le runner ubuntu-latest fournit déjà le SDK Android (ANDROID_HOME)
+      # avec les licences acceptées.
+      - name: Configure persistent APK signing
+        env:
+          DDD_SIGNING: ${{ secrets.DDD_SIGNING }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import os, json, base64, re, sys
+          raw = os.environ.get("DDD_SIGNING", "")
+          if raw:
+              try:
+                  cfg = json.loads(raw)
+                  key, password, alias, keypass = (cfg[x] for x in ("keystore", "password", "alias", "keyPassword"))
+              except (ValueError, KeyError, TypeError):
+                  sys.exit("DDD_SIGNING: invalid JSON or missing fields.")
+          else:
+              key, password, alias, keypass = (os.environ.get(x, "") for x in ("KEYSTORE_B64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD"))
+          if not all(isinstance(x, str) and x and "\n" not in x and "\r" not in x for x in (key, password, alias, keypass)):
+              sys.exit("Missing signing credentials. Add DDD_SIGNING in repository Actions secrets.")
+          for value in (key, password, keypass):
+              print("::add-mask::" + value, flush=True)
+          try:
+              data = base64.b64decode(key, validate=True)
+          except (ValueError, TypeError):
+              sys.exit("Invalid base64 keystore.")
+          from pathlib import Path
+          target = Path(os.environ["RUNNER_TEMP"]) / "ddd-release.p12"
+          target.write_bytes(data)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              for name, value in (("ANDROID_KEYSTORE_PATH", str(target)), ("ANDROID_KEYSTORE_PASSWORD", password), ("ANDROID_KEY_ALIAS", alias), ("ANDROID_KEY_PASSWORD", keypass)):
+                  env.write(name + "=" + value + "\n")
+          PY
+
+      - name: Verify permanent signing key
+        run: |
+          set -euo pipefail
+          keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storetype PKCS12 -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" -file "$RUNNER_TEMP/ddd-cert.der"
+          ACTUAL=$(sha256sum "$RUNNER_TEMP/ddd-cert.der" | cut -d' ' -f1)
+          EXPECTED=6956973257dd1238e23dec3f52e79e61a4e2f760c66c2398b301ab8e92ee5235
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Signing key is not the original Ddd permanent key."
+            exit 1
+          fi
+          echo "EXPECTED_SIGNER_SHA256=$EXPECTED" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.6'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+          log-accepted-android-sdk-licenses: "false"
+
+      - name: Prepare SDL2 and Android NDK
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+          mkdir -p app/src/main/vendor/SDL
+          curl -fsSL --retry 3 https://github.com/libsdl-org/SDL/archive/refs/tags/release-2.30.12.tar.gz -o "$RUNNER_TEMP/sdl.tar.gz"
+          tar -xzf "$RUNNER_TEMP/sdl.tar.gz" --strip-components=1 -C app/src/main/vendor/SDL
+
+      - name: Fetch PRoot and native dependencies (arm64)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y patchelf
+          WORK="$(mktemp -d)"
+          DEST="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$DEST"
+          cd "$WORK"
+          BASE="https://packages.termux.dev/apt/termux-main"
+          curl -fsSL --retry 3 "$BASE/dists/stable/main/binary-aarch64/Packages.gz" | gzip -dc > Packages
+          for PKG in proot libtalloc libandroid-shmem; do
+            read -r FILE SHA < <(python3 -c 'import sys; rows = [dict(line.split(": ", 1) for line in block.splitlines() if ": " in line and not line.startswith(" ")) for block in open("Packages").read().split("\n\n")]; p = next(x for x in rows if x.get("Package") == sys.argv[1] and x.get("Architecture") == "aarch64"); print(p["Filename"], p["SHA256"])' "$PKG")
+            test -n "$FILE" && test -n "$SHA"
+            echo "Package: $FILE"
+            curl -fsSL --retry 3 "$BASE/${FILE#./}" -o "$PKG.deb"
+            echo "$SHA  $PKG.deb" | sha256sum -c -
+            dpkg-deb -x "$PKG.deb" extract
+          done
+          PREFIX="$WORK/extract/data/data/com.termux/files/usr"
+          install -m 755 "$PREFIX/bin/proot" "$DEST/libproot.so"
+          install -m 755 "$PREFIX/libexec/proot/loader" "$DEST/libproot-loader.so"
+          TALLOC=$(find "$PREFIX/lib" -maxdepth 1 -type f -name 'libtalloc.so*' | head -n1)
+          SHMEM=$(find "$PREFIX/lib" -maxdepth 1 -type f -name 'libandroid-shmem.so*' | head -n1)
+          test -n "$TALLOC" && test -n "$SHMEM"
+          install -m 755 "$TALLOC" "$DEST/libtalloc.so"
+          install -m 755 "$SHMEM" "$DEST/libandroid-shmem.so"
+          for LIB in libtalloc libandroid-shmem; do
+            patchelf --set-soname "$LIB.so" "$DEST/$LIB.so"
+          done
+          for ELF in "$DEST"/lib*.so; do
+            if [ "$ELF" = "$DEST/libproot-loader.so" ]; then continue; fi
+            for NEEDED in $(patchelf --print-needed "$ELF"); do
+              case "$NEEDED" in
+                *libtalloc.so*) NEW=libtalloc.so ;;
+                *libandroid-shmem.so*) NEW=libandroid-shmem.so ;;
+                *) continue ;;
+              esac
+              if [ "$NEEDED" != "$NEW" ]; then
+                patchelf --replace-needed "$NEEDED" "$NEW" "$ELF"
+              fi
+            done
+            patchelf --remove-rpath "$ELF"
+            readelf -h "$ELF" | grep -q AArch64
+            readelf -d "$ELF"
+          done
+          readelf -h "$DEST/libproot-loader.so" | grep -q AArch64
+
+      - name: Build and test Linux Steam webhelper compatibility library
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          mkdir -p app/src/main/assets/compat
+          aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -shared -fPIC tools/steam/webhelper.c -ldl -o app/src/main/assets/compat/libddd-webhelper.so
+          readelf -h app/src/main/assets/compat/libddd-webhelper.so | grep -q AArch64
+          readelf -V app/src/main/assets/compat/libddd-webhelper.so
+          if readelf -V app/src/main/assets/compat/libddd-webhelper.so | grep -Eq 'GLIBC_2\.(3[6-9]|[4-9][0-9])'; then
+            echo "::error::Compatibility library requires glibc newer than Ubuntu 22.04"
+            exit 1
+          fi
+          TEST="$(mktemp -d)"
+          cc -Wall -Wextra -Werror -O2 -shared -fPIC tools/steam/webhelper.c -ldl -o "$TEST/libtest.so"
+          cc -Wall -Wextra -Werror tools/steam/test-webhelper.c -o "$TEST/test"
+          cp "$TEST/test" "$TEST/steamwebhelper"
+          (cd "$TEST" && LD_PRELOAD="$TEST/libtest.so" ./test)
+
+      - name: Build upstream Xclipse Vulkan layer
+        run: |
+          set -euo pipefail
+          UPSTREAM=2365b77d42d971a04df713c0a9e924f1dee8df1b
+          WORK="$RUNNER_TEMP/ddd-xclipse"
+          DEST="$GITHUB_WORKSPACE/app/src/main/assets/xclipse"
+          mkdir -p "$WORK" "$DEST"
+          BASE="https://raw.githubusercontent.com/Droid-Deck/DroidDeck/$UPSTREAM"
+          for FILE in xclipse_layer.c device_chain.inc VkLayer_droiddeck_xclipse.json; do
+            curl -fsSL --retry 3 "$BASE/tools/linuxfs/xclipse-layer/$FILE" -o "$WORK/$FILE"
+          done
+          curl -fsSL --retry 3 "$BASE/LICENSE" -o "$DEST/DroidDeck-LICENSE"
+          curl -fsSL --retry 3 https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.3.275.tar.gz -o "$WORK/headers.tar.gz"
+          mkdir "$WORK/headers"
+          tar -xzf "$WORK/headers.tar.gz" --strip-components=1 -C "$WORK/headers"
+          aarch64-linux-gnu-gcc -O2 -shared -fPIC -I"$WORK/headers/include" "$WORK/xclipse_layer.c" -ldl -pthread -o "$DEST/libVkLayer_droiddeck_xclipse.so"
+          cp "$WORK/VkLayer_droiddeck_xclipse.json" "$DEST/"
+          readelf -h "$DEST/libVkLayer_droiddeck_xclipse.so" | grep -q AArch64
+          if readelf -V "$DEST/libVkLayer_droiddeck_xclipse.so" | grep -Eq 'GLIBC_2\.(3[6-9]|[4-9][0-9])'; then
+            echo "::error::Xclipse layer requires newer glibc than Jammy"
+            exit 1
+          fi
+          bash -n app/src/main/assets/scripts/ddd-runtime.sh
+          bash -n app/src/main/assets/scripts/ddd-probe.sh
+          python3 app/src/main/assets/scripts/ddd-gpu.py self-test
+          bash -n app/src/main/assets/scripts/ddd-steam.sh
+          bash -n app/src/main/assets/scripts/start-plasma.sh
+          bash -n app/src/main/assets/scripts/ddd-appearance.sh
+          bash -n app/src/main/assets/scripts/ddd-panel.sh
+          bash -n app/src/main/assets/scripts/ddd-desktop-fix.sh
+          bash -n app/src/main/assets/scripts/ddd-audio.sh
+          python3 -m py_compile app/src/main/assets/scripts/ddd-netmanager.py app/src/main/assets/scripts/ddd-network-probe.py
+          python3 app/src/main/assets/scripts/shm-probe.py
+          aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -I"$WORK/headers/include" tools/diagnostics/vulkan-probe.c -ldl -o app/src/main/assets/compat/vulkan-probe
+          cc -nostdlib -static -Wl,--build-id=none tools/diagnostics/fex-probe.S -o app/src/main/assets/compat/fex-probe-x86_64
+          readelf -h app/src/main/assets/compat/fex-probe-x86_64 | grep -q 'X86-64'
+          app/src/main/assets/compat/fex-probe-x86_64
+          DYNAMIC=$(mktemp -d)
+          mkdir -p "$DYNAMIC/bin" "$DYNAMIC/lib64" "$DYNAMIC/lib/x86_64-linux-gnu" "$DYNAMIC/usr/share/doc/libc6"
+          cc -O2 -Wall -Wextra -Werror tools/diagnostics/fex-dynamic-probe.c -o "$DYNAMIC/bin/dynamic-probe"
+          readelf -l "$DYNAMIC/bin/dynamic-probe" | grep -F /lib64/ld-linux-x86-64.so.2
+          cp -L /lib64/ld-linux-x86-64.so.2 "$DYNAMIC/lib64/"
+          cp -L /lib/x86_64-linux-gnu/libc.so.6 "$DYNAMIC/lib/x86_64-linux-gnu/"
+          cp /usr/share/doc/libc6/copyright "$DYNAMIC/usr/share/doc/libc6/"
+          dpkg-query -W libc6 > "$DYNAMIC/usr/share/doc/libc6/ddd-build-version"
+          printf '%s\n' 'Glibc corresponding source: https://launchpad.net/ubuntu/+source/glibc' > "$DYNAMIC/usr/share/doc/libc6/source-url"
+          "$DYNAMIC/lib64/ld-linux-x86-64.so.2" --library-path "$DYNAMIC/lib/x86_64-linux-gnu" "$DYNAMIC/bin/dynamic-probe"
+          tar -czf app/src/main/assets/compat/fex-dynamic-probe.bin -C "$DYNAMIC" .
+          test -s app/src/main/assets/compat/fex-dynamic-probe.bin
+          tar -tzf app/src/main/assets/compat/fex-dynamic-probe.bin > "$RUNNER_TEMP/fex-dynamic-entries.txt"
+          grep -Fx "./bin/dynamic-probe" "$RUNNER_TEMP/fex-dynamic-entries.txt"
+          rm -rf "$DYNAMIC"
+          python3 -m py_compile app/src/main/assets/scripts/ddd-audio-stream.py app/src/main/assets/scripts/ddd-xrandr-probe.py
+          bash -n app/src/main/assets/scripts/ddd-store.sh
+          python3 -m py_compile app/src/main/assets/scripts/ddd-store.py
+
+      - name: Build APKs
+        run: |
+          gradle -p . --no-daemon assembleDebug assembleRelease
+
+      - name: Verify ARM64 native files inside APKs
+        run: |
+          set -euo pipefail
+          for APK in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            unzip -p "$APK" assets/compat/fex-dynamic-probe.bin > "$RUNNER_TEMP/fex-apk-probe.bin"
+            cmp app/src/main/assets/compat/fex-dynamic-probe.bin "$RUNNER_TEMP/fex-apk-probe.bin"
+            for ASSET in ddd-panel.sh ddd-audio.sh ddd-audio-stream.py ddd-probe.sh; do
+              unzip -p "$APK" "assets/scripts/$ASSET" > "$RUNNER_TEMP/$ASSET"
+              cmp "app/src/main/assets/scripts/$ASSET" "$RUNNER_TEMP/$ASSET"
+            done
+            for LIB in libproot.so libproot-loader.so libtalloc.so libandroid-shmem.so libSDL2.so libddd_sdl.so; do
+              unzip -l "$APK" "lib/arm64-v8a/$LIB" | grep -F "lib/arm64-v8a/$LIB"
+              unzip -p "$APK" "lib/arm64-v8a/$LIB" > "/tmp/$LIB"
+              readelf -h "/tmp/$LIB" | grep -q AArch64
+            done
+          done
+
+      - name: Verify APK signatures
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n1)
+          test -x "$APKSIGNER"
+          for APK in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            RESULT=$("$APKSIGNER" verify --print-certs "$APK")
+            printf '%s\n' "$RESULT"
+            ACTUAL=$(printf '%s\n' "$RESULT" | sed -nE 's/.*certificate SHA-256 digest: ([0-9a-fA-F]+).*/\1/p' | tr 'A-F' 'a-f' | sort -u)
+            test -n "$EXPECTED_SIGNER_SHA256"
+            if [ "$ACTUAL" != "$EXPECTED_SIGNER_SHA256" ]; then
+              echo "::error::APK signing certificate does not match the configured permanent key."
+              exit 1
+            fi
+          done
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-plasma-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Publish signed APK for console updates
+        if: github.repository == 'Jfdedit3/Ddd' && (github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'vibe/ubuntu-plasma-apk-c468af') || github.ref == 'refs/heads/vibe/ubuntu-plasma-apk-c468af')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          CODE=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts)
+          VERSION=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          test -n "$CODE" && test -n "$VERSION"
+          TAG="ddd-apk-$CODE"
+          mkdir -p "$RUNNER_TEMP/ddd-publish"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ddd-publish/ddd-$CODE.apk"
+          (cd "$RUNNER_TEMP/ddd-publish" && sha256sum "ddd-$CODE.apk" > "ddd-$CODE.apk.sha256")
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$TARGET_SHA" --draft --title "Ubuntu Plasma $VERSION" --notes "Signed Android ARM64 APK. Install as an update; rootfs remains unchanged."
+          fi
+          gh release upload "$TAG" "$RUNNER_TEMP/ddd-publish/ddd-$CODE.apk" "$RUNNER_TEMP/ddd-publish/ddd-$CODE.apk.sha256" --clobber
+          gh release edit "$TAG" --draft=false --latest=false
+
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ddd-release.p12" "$RUNNER_TEMP/ddd-cert.der"
