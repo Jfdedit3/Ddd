@@ -7,6 +7,9 @@ python3 /usr/local/lib/ddd/shm-probe.py; echo "shm_exit=$?"
 echo "=== Vulkan ==="
 timeout -k 2 15 ddd-runtime vulkan-probe
 echo "vulkan_exit=$?"
+echo "=== GPU profiles ==="
+/usr/local/bin/ddd-gpu test
+echo "gpu_profiles_exit=$?"
 echo "=== FEX ==="
 prefix=/opt/ddd-runtime/fex-fex-2610-r5/usr/local
 if [[ -x "$prefix/bin/FEX" ]]; then

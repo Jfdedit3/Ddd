@@ -36,3 +36,7 @@ Ddd Store uses configured APT repositories on ARM64, with curated applications, 
 
 ## 1.15 — log-driven fixes
 Plasma uses script startup instead of systemd, PRoot shared-memory bind avoids target symlink dereferencing, and Steam checks POSIX shared memory across processes and installs missing Vulkan loader/PCI tools. A session background probe records actual Vulkan GPU enumeration and static x86-64 execution via FEX; Steam selects the Samsung ICD only if the Vulkan probe succeeds. These checks do not establish X11 Vulkan presentation or full FEX graphics support. Existing rootfs preserved.
+
+
+## 1.16 — experimental DXVK GPU identity profiles
+Run `ddd-gpu list`, `ddd-gpu select 1050ti` (or 1060, 1070, 1080, 1660ti, 2060, 2060super, native), then `ddd-gpu run COMMAND [ARGS]` with an existing Wine/Proton DXVK workload. Profiles change DXGI/D3D9 identity only, never VRAM or hardware features. Startup checks configuration and physical Vulkan; actual DXVK logs are captured when launched through the wrapper and exported in the diagnostic ZIP. Wine/Proton and working DXVK are prerequisites, not installed by this feature.

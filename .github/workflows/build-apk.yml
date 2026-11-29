@@ -187,6 +187,7 @@ jobs:
           fi
           bash -n app/src/main/assets/scripts/ddd-runtime.sh
           bash -n app/src/main/assets/scripts/ddd-probe.sh
+          python3 app/src/main/assets/scripts/ddd-gpu.py self-test
           bash -n app/src/main/assets/scripts/ddd-steam.sh
           bash -n app/src/main/assets/scripts/start-plasma.sh
           python3 app/src/main/assets/scripts/shm-probe.py

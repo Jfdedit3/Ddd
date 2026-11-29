@@ -512,6 +512,7 @@ class RootfsInstaller(
             "ddd-steam.sh" to "usr/local/bin/ddd-steam",
             "ddd-runtime.sh" to "usr/local/bin/ddd-runtime",
             "ddd-probe.sh" to "usr/local/bin/ddd-probe",
+            "ddd-gpu.py" to "usr/local/bin/ddd-gpu",
             "shm-probe.py" to "usr/local/lib/ddd/shm-probe.py",
             "ddd-store.sh" to "usr/local/bin/ddd-store",
             "ddd-store.py" to "usr/local/lib/ddd/store.py",
