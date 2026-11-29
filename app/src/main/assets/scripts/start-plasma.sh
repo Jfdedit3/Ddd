@@ -77,21 +77,20 @@ kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft M
 kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key BorderSize Normal
 kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key BorderSizeAuto false
 echo "[Plasma] Breeze : réduire, agrandir/restaurer, fermer."
-# Keep the upstream DroidDeck Plasma theme and defaults.
-
 mkdir -p "$FB" "$XDG_RUNTIME_DIR" /tmp/.X11-unix
+/usr/local/bin/ddd-appearance prepare > "$FB/appearance.log" 2>&1 || true
 chmod 700 "$FB" "$XDG_RUNTIME_DIR"
 export XAUTHORITY="$FB/Xauthority"
 touch "$XAUTHORITY"
 chmod 600 "$XAUTHORITY"
-XP= IP= PP= WP=
+XP= IP= PP= WP= BUS= NM=
 cleanup() {
     trap - EXIT
     rm -f "$FB/input.ready"
-    for p in "$WP" "$PP" "$IP" "$XP"; do
+    for p in "$WP" "$PP" "$IP" "$XP" "$NM" "$BUS"; do
         if [ -n "$p" ]; then kill -TERM "$p" 2>/dev/null || true; fi
     done
-    for p in "$WP" "$PP" "$IP" "$XP"; do
+    for p in "$WP" "$PP" "$IP" "$XP" "$NM" "$BUS"; do
         if [ -n "$p" ]; then wait "$p" 2>/dev/null || true; fi
     done
     echo "[SDL] Session terminée."
@@ -139,6 +138,18 @@ if command -v xset >/dev/null; then
     xset s off || true
     xset s noblank || true
     if xdpyinfo -queryExtensions 2>/dev/null | grep -q "DPMS"; then xset -dpms || true; fi
+fi
+# A guest-private bus exposes the Android network status, not Android's real interfaces.
+export DBUS_SYSTEM_BUS_ADDRESS="unix:path=$FB/system-bus"
+dbus-daemon --session --nofork --address="$DBUS_SYSTEM_BUS_ADDRESS" > "$FB/system-bus.log" 2>&1 &
+BUS=$!
+for tick in $(seq 1 30); do
+    [ -S "$FB/system-bus" ] && break
+    sleep 0.1
+done
+if [ -S "$FB/system-bus" ]; then
+    /usr/local/bin/ddd-netmanager > "$FB/network-manager.log" 2>&1 &
+    NM=$!
 fi
 # Start KWin inside the same D-Bus session BEFORE opening Plasma applications.
 # Check an actual decorated test window, not just the WM root property.
@@ -238,6 +249,8 @@ if [ ! -e "$HOME/.config/.ddd-panel-v1" ]; then
 fi
 python3 /root/sdl-input.py "$DDD_SESSION_DIR" > "$DDD_SESSION_DIR/input.log" 2>&1 &
 input=$!
+/usr/local/bin/ddd-appearance apply >> "$DDD_SESSION_DIR/appearance.log" 2>&1 &
+timeout -k 2 45 /usr/local/bin/ddd-network-probe > "$DDD_SESSION_DIR/network-probe.log" 2>&1 &
 /usr/local/bin/ddd-probe > "$DDD_SESSION_DIR/runtime-probe.log" 2>&1 &
 # Notifications requested by Android; send via the desktop's own D-Bus session.
 (

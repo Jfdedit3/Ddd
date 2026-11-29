@@ -56,7 +56,7 @@ install_vulkan(){
     tar --zstd -xf "$stage/archive" -C "$stage/tree"
     local lib="$stage/tree/lib/libhybris-vulkan-icd.so.0"
     test -s "$lib" && test -s "$stage/tree/lib/libhybris/linker/q.so" || fail "Archive libhybris inattendue"
-    /lib/ld-linux-aarch64.so.1 --list "$lib" || fail "Libhybris incompatible avec ce système"
+    LD_LIBRARY_PATH="$stage/tree/lib" /lib/ld-linux-aarch64.so.1 --list "$lib" || fail "Libhybris incompatible avec ce système"
     test -s "$layer/libVkLayer_droiddeck_xclipse.so" || fail "Couche Xclipse absente"
     test ! -e "$base/hybris" || fail "Libhybris déjà installé"
     mv "$stage/tree" "$base/hybris"

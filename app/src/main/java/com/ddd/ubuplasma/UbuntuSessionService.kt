@@ -44,6 +44,7 @@ class UbuntuSessionService : Service() {
     private lateinit var session: ProotSession
     private lateinit var installer: RootfsInstaller
     private var startup: Job? = null
+    private var networkJob: Job? = null
     private var directory: File? = null
     private var wake: PowerManager.WakeLock? = null
     private var stopping = false
@@ -120,6 +121,14 @@ class UbuntuSessionService : Service() {
                 val readyFile = File(dir, "input.ready")
                 withContext(Dispatchers.IO) {
                     installer.copyScripts()
+                    val bridge = AndroidNetworkBridge(applicationContext, installer.rootfsDir)
+                    runCatching { bridge.sync() }.onFailure { record("[Réseau] Synchronisation initiale : ${it.message}") }
+                    networkJob = scope.launch(Dispatchers.IO) {
+                        while (isActive) {
+                            runCatching { if (bridge.sync()) record("[Réseau] État Android et DNS synchronisés") }.onFailure { record("[Réseau] ${it.message}") }
+                            delay(3000)
+                        }
+                    }
                     check(dir.mkdirs() || dir.isDirectory)
                     ensureActive()
                     session.launch(session.startPlasmaArgs(1280, 720, id), File(dir, "stop.request")) { code ->
@@ -159,6 +168,8 @@ class UbuntuSessionService : Service() {
         state = STOPPING
         connection = null
         record(reason)
+        networkJob?.cancel()
+        networkJob = null
         val job = startup
         startup = null
         scope.launch {

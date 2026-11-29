@@ -4,6 +4,13 @@ echo "=== DDD runtime probe $(date -Iseconds) ==="
 echo "Linux: $(uname -m); glibc: $(getconf GNU_LIBC_VERSION)"
 echo "Android SDK: ${DDD_ANDROID_SDK:-unknown}"
 python3 /usr/local/lib/ddd/shm-probe.py; echo "shm_exit=$?"
+echo "=== Runtime provision ==="
+if [[ -f /vendor/lib64/hw/vulkan.samsung.so && ! -s /opt/ddd-runtime/hybris/icd.json ]]; then
+    timeout -k 5 240 ddd-runtime install vulkan; echo "vulkan_install_exit=$?"
+fi
+if [[ ! -x /opt/ddd-runtime/fex-fex-2610-r5/usr/local/bin/FEX ]]; then
+    timeout -k 5 300 ddd-runtime install fex; echo "fex_install_exit=$?"
+fi
 echo "=== Vulkan ==="
 timeout -k 2 15 ddd-runtime vulkan-probe
 echo "vulkan_exit=$?"
