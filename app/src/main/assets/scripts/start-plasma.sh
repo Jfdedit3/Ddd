@@ -70,6 +70,22 @@ kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft M
 kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key BorderSize Normal
 kwriteconfig5 --file kwinrc --group org.kde.kdecoration2 --key BorderSizeAuto false
 echo "[Plasma] Breeze : réduire, agrandir/restaurer, fermer."
+# Apply a touch-friendly dark desktop once, preserving later customizations.
+if [ ! -e "$HOME/.config/.ddd-theme-v1" ]; then
+    for cfg in kdeglobals plasmarc kcminputrc; do
+        if [ -f "$HOME/.config/$cfg" ]; then cp -n "$HOME/.config/$cfg" "$HOME/.config/$cfg.ddd-theme-backup"; fi
+    done
+    if command -v plasma-apply-colorscheme >/dev/null; then
+        plasma-apply-colorscheme BreezeDark >/dev/null 2>&1 || true
+    fi
+    kwriteconfig5 --file plasmarc --group Theme --key name breeze-dark
+    kwriteconfig5 --file kdeglobals --group Icons --key Theme breeze-dark
+    kwriteconfig5 --file kdeglobals --group General --key font 'Noto Sans,11,-1,5,50,0,0,0,0,0'
+    kwriteconfig5 --file kdeglobals --group General --key menuFont 'Noto Sans,11,-1,5,50,0,0,0,0,0'
+    kwriteconfig5 --file kcminputrc --group Mouse --key cursorSize 32
+    kwriteconfig5 --file kdeglobals --group KDE --key SingleClick false
+    touch "$HOME/.config/.ddd-theme-v1"
+fi
 
 mkdir -p "$FB" "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 700 "$FB" "$XDG_RUNTIME_DIR"
@@ -214,6 +230,12 @@ if ! has_wm || ! check_decoration; then
         cat "$DDD_SESSION_DIR/kwin.log" || true
         exit 1
     }
+fi
+# Resize the existing bottom panel without deleting its widgets.
+if [ ! -e "$HOME/.config/.ddd-panel-v1" ]; then
+    if qdbus org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript 'var ps=panels(); for(var i=0;i<ps.length;i++){if(ps[i].location=="bottom"){ps[i].height=48;}}' >/dev/null 2>&1; then
+        touch "$HOME/.config/.ddd-panel-v1"
+    fi
 fi
 python3 /root/sdl-input.py "$DDD_SESSION_DIR" &
 input=$!

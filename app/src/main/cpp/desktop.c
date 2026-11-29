@@ -1,6 +1,7 @@
 #include <SDL.h>
 #include <jni.h>
 #include <stdint.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -87,7 +88,7 @@ JNIEXPORT void JNICALL Java_com_ddd_ubuplasma_SdlDesktopActivity_requestCloseWin
 }
 int main(int argc, char **argv) {
     if (argc != 4 || strlen(argv[3]) != 32) return 1;
-    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
     if (SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS) < 0) return 2;
     SDL_Window *win = SDL_CreateWindow("Ubuntu Plasma SDL", SDL_WINDOWPOS_UNDEFINED,
@@ -122,6 +123,11 @@ int main(int argc, char **argv) {
     int fd=open_input(atoi(argv[2]),argv[3]);
     if (fd<0) { SDL_DestroyTexture(texture); munmap(map,size); goto error; }
     int running=1;
+    SDL_FingerID primary=0, secondary=0;
+    int fingers=0, multi=0, dragging=0, cancelled=0;
+    float sx=0, sy=0, secondX=0, secondY=0;
+    int gx=0, gy=0;
+    Uint32 downTime=0;
     while (running) {
         Uint32 frame=SDL_GetTicks();
         SDL_Event e;
@@ -136,10 +142,60 @@ int main(int argc, char **argv) {
                         event(fd,4,0xffe9,0,0);
                     } else if(SDL_IsTextInputActive()) SDL_StopTextInput(); else SDL_StartTextInput();
                     break;
-                case SDL_MOUSEMOTION: event(fd,1,e.motion.x,e.motion.y,0); break;
+                case SDL_FINGERDOWN: {
+                    float x=e.tfinger.x, y=e.tfinger.y;
+                    if (fingers==0) {
+                        primary=e.tfinger.fingerId; fingers=1; multi=dragging=cancelled=0;
+                        sx=x; sy=y; downTime=SDL_GetTicks();
+                        gx=SDL_clamp((int)(x*w),0,(int)w-1);
+                        gy=SDL_clamp((int)(y*h),0,(int)h-1);
+                        event(fd,1,gx,gy,0);
+                    } else if(fingers==1 && !multi) {
+                        secondary=e.tfinger.fingerId; fingers=2; multi=1;
+                        secondX=x; secondY=y;
+                        if(dragging) { event(fd,2,1,0,0); dragging=0; cancelled=1; }
+                    } else { fingers++; cancelled=1; }
+                    break;
+                }
+                case SDL_FINGERMOTION: {
+                    float x=e.tfinger.x, y=e.tfinger.y;
+                    if(e.tfinger.fingerId==primary) {
+                        if(multi) {
+                            if(fabsf(x-sx)*w>18 || fabsf(y-sy)*h>18) cancelled=1;
+                        } else if(fingers==1) {
+                            if(!dragging && (fabsf(x-sx)*w>12 || fabsf(y-sy)*h>12)) {
+                                event(fd,2,1,1,0); dragging=1;
+                            }
+                            if(dragging) event(fd,1,SDL_clamp((int)(x*w),0,(int)w-1),SDL_clamp((int)(y*h),0,(int)h-1),0);
+                        }
+                    } else if(multi && e.tfinger.fingerId==secondary) {
+                        if(fabsf(x-secondX)*w>18 || fabsf(y-secondY)*h>18) cancelled=1;
+                    }
+                    break;
+                }
+                case SDL_FINGERUP:
+                    if(fingers>0) {
+                        fingers--;
+                        if(!multi && dragging) { event(fd,2,1,0,0); dragging=0; }
+                        else if(fingers==0 && !cancelled && SDL_GetTicks()-downTime<650) {
+                            int btn=multi?3:1;
+                            event(fd,1,gx,gy,0); event(fd,2,btn,1,0); event(fd,2,btn,0,0);
+                        }
+                        if(fingers==0) { multi=dragging=cancelled=0; }
+                    }
+                    break;
+                case SDL_WINDOWEVENT:
+                    if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST) {
+                        if(dragging) event(fd,2,1,0,0);
+                        fingers=multi=dragging=cancelled=0;
+                    }
+                    break;
+                case SDL_MOUSEMOTION: if(e.motion.which!=SDL_TOUCH_MOUSEID) event(fd,1,e.motion.x,e.motion.y,0); break;
                 case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP:
-                    event(fd,1,e.button.x,e.button.y,0);
-                    event(fd,2,e.button.button,e.type==SDL_MOUSEBUTTONDOWN,0); break;
+                    if(e.button.which!=SDL_TOUCH_MOUSEID && e.button.button<=3) {
+                        event(fd,1,e.button.x,e.button.y,0);
+                        event(fd,2,e.button.button,e.type==SDL_MOUSEBUTTONDOWN,0);
+                    } break;
                 case SDL_MOUSEWHEEL: event(fd,3,e.wheel.y,e.wheel.x,0); break;
                 case SDL_KEYDOWN: case SDL_KEYUP: {
                     SDL_Keycode k=e.key.keysym.sym; int symbol=xkey(k);
