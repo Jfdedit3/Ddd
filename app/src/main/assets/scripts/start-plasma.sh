@@ -150,8 +150,9 @@ wm=
 plasma=
 probe=
 input=
+notice=
 cleanup_desktop() {
-    for pid in "$input" "$probe" "$plasma" "$wm"; do
+    for pid in "$notice" "$input" "$probe" "$plasma" "$wm"; do
         [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
     done
 }
@@ -239,6 +240,32 @@ if [ ! -e "$HOME/.config/.ddd-panel-v1" ]; then
 fi
 python3 /root/sdl-input.py "$DDD_SESSION_DIR" &
 input=$!
+# Notifications requested by Android; send via the desktop's own D-Bus session.
+(
+    while [ ! -e "$DDD_SESSION_DIR/stop.request" ]; do
+        if [ -f "$DDD_SESSION_DIR/notice.request" ]; then
+            {
+                IFS= read -r code
+                IFS= read -r label
+            } < "$DDD_SESSION_DIR/notice.request"
+            if [[ "$code" =~ ^[0-9]+$ ]]; then
+                body="$label disponible. Lance ddd-update dans Konsole."
+                sent=0
+                if command -v gdbus >/dev/null && timeout 3 gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.Notify Ddd 0 system-software-update "Nouvelle version Ddd" "$body" '[]' '{}' 10000 >/dev/null 2>&1; then
+                    sent=1
+                elif command -v notify-send >/dev/null && timeout 3 notify-send -a Ddd -i system-software-update "Nouvelle version Ddd" "$body"; then
+                    sent=1
+                fi
+                if [ "$sent" = 1 ]; then
+                    printf '%s\n' "$code" > "$DDD_SESSION_DIR/notice.ack"
+                fi
+            fi
+            rm -f "$DDD_SESSION_DIR/notice.request"
+        fi
+        sleep 1
+    done
+) &
+notice=$!
 # Existing Ubuntu installations receive the apps once, without blocking the desktop.
 if [ -x /usr/local/bin/ddd-install-apps ] && [ ! -e /var/lib/ddd/default-apps/auto-v1 ]; then
     (

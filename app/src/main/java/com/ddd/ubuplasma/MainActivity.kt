@@ -47,8 +47,21 @@ class MainActivity : AppCompatActivity() {
         btnStart.setOnClickListener { startPlasma() }
         btnStop.setOnClickListener { stopSession() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { logScroll.fullScroll(android.view.View.FOCUS_DOWN) }
+        UpdateMonitor.schedule(this)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !getPreferences(MODE_PRIVATE).getBoolean("notification_permission_asked", false)) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("notification_permission_asked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 140)
+        }
+        UpdateMonitor.checkNow(this)
         updateButtons()
-        appendLog("Ubuntu Plasma 1.9 — jusqu'à 64 connexions parallèles, image préinstallée, sans installation APT.")
+        appendLog("Ubuntu Plasma 1.10 — jusqu'à 64 connexions parallèles, image préinstallée, sans installation APT.")
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 140) UpdateMonitor.checkNow(this)
     }
 
     private fun updateButtons() {
@@ -94,7 +107,9 @@ class MainActivity : AppCompatActivity() {
                     withContext(Dispatchers.IO) {
                         installer.copyScripts()
                         check(frameDir.mkdirs() || frameDir.isDirectory)
-                        session.launch(session.startPlasmaArgs(1280, 720, sessionId), File(frameDir, "stop.request")) {
+                        val startedDirectory = frameDir
+                        session.launch(session.startPlasmaArgs(1280, 720, sessionId), File(startedDirectory, "stop.request")) {
+                            UpdateMonitor.desktopStopped(startedDirectory)
                             runOnUiThread { if (!isDestroyed) updateButtons() }
                         }
                     }
@@ -114,6 +129,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     result
                 } ?: error("Le framebuffer SDL n'est pas prêt. Consulte le journal.")
+                UpdateMonitor.desktopReady(this@MainActivity, frameDir)
                 startActivity(Intent(this@MainActivity, SdlDesktopActivity::class.java).apply {
                     putExtra("framebuffer", framebuffer.absolutePath)
                     putExtra("port", connection[0])
@@ -155,6 +171,7 @@ class MainActivity : AppCompatActivity() {
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
     override fun onDestroy() {
+        UpdateMonitor.desktopStopped(frameDir)
         thread(name = "plasma-shutdown") { session.stop() }
         super.onDestroy()
     }
