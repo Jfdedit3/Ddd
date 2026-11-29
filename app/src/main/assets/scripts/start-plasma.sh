@@ -52,6 +52,16 @@ if [ "${#missing[@]}" -gt 0 ]; then
     apt-get update
     apt-get -y --no-remove --no-install-recommends install "${missing[@]}"
 fi
+# Minimal Plasma images lack QML dependencies used by System Settings.
+# Repair on existing installations without replacing the rootfs.
+if ! dpkg-query -W -f='${Status}' qml-module-org-kde-kcm 2>/dev/null | grep -qx 'install ok installed'; then
+    echo "[Plasma] Installation du module de paramètres org.kde.kcm..."
+    if apt-get update && apt-get -y --no-remove --no-install-recommends install qml-module-org-kde-kcm; then
+        echo "[Plasma] Module QML org.kde.kcm installé."
+    else
+        echo "[Plasma] Module de paramètres non installé ; nouvelle tentative au prochain démarrage."
+    fi
+fi
 command -v kwin_x11 >/dev/null
 command -v kwriteconfig5 >/dev/null
 

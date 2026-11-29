@@ -26,6 +26,16 @@ packages=()
 while IFS= read -r lib; do
     case "$lib" in
         libSDL2-2.0.so.0) packages+=(libsdl2-2.0-0);;
+        libgtk-x11-2.0.so.0|libgdk-x11-2.0.so.0) packages+=(libgtk2.0-0);;
+        libnm.so.0) packages+=(libnm0);;
+        libgudev-1.0.so.0) packages+=(libgudev-1.0-0);;
+        libcups.so.2) packages+=(libcups2);;
+        libibus-1.0.so.5) packages+=(libibus-1.0-5);;
+        libXtst.so.6) packages+=(libxtst6);;
+        libxcb-glx.so.0) packages+=(libxcb-glx0);;
+        libxcb-randr.so.0) packages+=(libxcb-randr0);;
+        libxcb-render.so.0) packages+=(libxcb-render0);;
+        libxshmfence.so.1) packages+=(libxshmfence1);;
         libX11-xcb.so.1) packages+=(libx11-xcb1);;
         libxcb-dri3.so.0) packages+=(libxcb-dri3-0);;
         libxcb-present.so.0) packages+=(libxcb-present0);;
@@ -98,8 +108,15 @@ except OSError as e:
 PY
 then
     echo "[DDD Steam] Le test de chargement a échoué. Détails : $LOG"
+    grep "^steamui.so:" "$LOG" | tail -1 || true
 fi
 CHANNEL=$(cat "$ROOT/package/ddd-channel" 2>/dev/null || echo steamdeck_stable)
 # Keep the current working directory at the native client for relative dlopen.
 cd "$CLIENT"
+# Enable loader diagnostics on request, without tracing or changing Steam files.
+if [ "${1:-}" = --diagnostic ]; then
+    shift
+    export LD_DEBUG=libs,versions
+    export LD_DEBUG_OUTPUT="$HOME/ddd-steam-loader"
+fi
 "$CLIENT/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu "$@" 2>&1 | tee -a "$LOG"
