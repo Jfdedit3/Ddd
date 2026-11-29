@@ -132,7 +132,7 @@ class RootfsInstaller(
     private class RangeUnsupported : IOException("Le serveur ne prend pas en charge les plages HTTP.")
 
     private fun openDownload(part: Part, start: Long, end: Long? = null): HttpURLConnection {
-        return (URL(ROOTFS_URL).openConnection() as HttpURLConnection).apply {
+        return (URL(ROOTFS_BASE + part.name).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000
             readTimeout = 20000
             instanceFollowRedirects = true
@@ -325,7 +325,7 @@ class RootfsInstaller(
         }
         repeat(4) { attempt ->
             val offset = if (partial.isFile) partial.length() else 0L
-            val connection = URL(ROOTFS_URL).openConnection() as HttpURLConnection
+            val connection = URL(ROOTFS_BASE + part.name).openConnection() as HttpURLConnection
             connection.connectTimeout = 30000
             connection.readTimeout = 60000
             connection.instanceFollowRedirects = true
