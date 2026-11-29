@@ -38,6 +38,8 @@ export XDG_RUNTIME_DIR="$FB/xdg" XDG_CURRENT_DESKTOP=KDE
 export QT_X11_NO_MITSHM=1 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
 export KWIN_COMPOSE=N
 export DDD_SESSION_DIR="$FB"
+export XDG_MENU_PREFIX=plasma-
+export XDG_SESSION_TYPE=x11 KDE_SESSION_VERSION=6 KDE_FULL_SESSION=true
 # Plasma 6 X11 compatibility is prepared in the verified rootfs image.
 command -v kwin_x11 >/dev/null
 command -v kwriteconfig6 >/dev/null
@@ -79,6 +81,7 @@ kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key BorderSizeAuto fa
 echo "[Plasma] Breeze : réduire, agrandir/restaurer, fermer."
 mkdir -p "$FB" "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 /usr/local/bin/ddd-appearance prepare > "$FB/appearance.log" 2>&1 || true
+/usr/local/bin/ddd-desktop-fix > "$FB/desktop-fix.log" 2>&1 || true
 chmod 700 "$FB" "$XDG_RUNTIME_DIR"
 export XAUTHORITY="$FB/Xauthority"
 touch "$XAUTHORITY"
@@ -160,8 +163,9 @@ plasma=
 probe=
 input=
 notice=
+audio=
 cleanup_desktop() {
-    for pid in "$notice" "$input" "$probe" "$plasma" "$wm"; do
+    for pid in "$audio" "$notice" "$input" "$probe" "$plasma" "$wm"; do
         [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
     done
 }
@@ -172,6 +176,8 @@ export QT_QUICK_BACKEND=software
 export KWIN_COMPOSE=N
 # Avoid X11 synchronization features that may be missing on Xvfb.
 export KWIN_X11_NO_SYNC=1
+/usr/local/bin/ddd-audio > "$DDD_SESSION_DIR/audio.log" 2>&1 &
+audio=$!
 has_wm() {
     local wid
     wid=$(xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -oE '0x[0-9a-fA-F]+' | tail -1)

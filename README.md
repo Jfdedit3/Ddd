@@ -5,3 +5,5 @@ Restores the original Ddd Android interface, console, keyboard, foreground servi
 Version 2.2: The verified rootfs is published in ordered 1 GiB parts, each with its own SHA-256. The app downloads and resumes each part, then extracts the concatenated gzip stream without building a second giant archive.
 
 2.4 restores Breeze Dark with a neutral Ddd wallpaper (one-time migration with backup), synchronizes Android network state and DNS, runs a guest-private NetworkManager compatibility service, exports TCP/DNS/HTTPS and desktop migration diagnostics, and attempts to provision missing pinned Vulkan/FEX components. Actual device execution is not established by build tests.
+
+2.5 fixes the Qt appearance tool's premature launch, restores a local Steam launcher and application menu, starts guest PipeWire services with diagnostics, and adds a separate Vulkan logical-device/graphics queue smoke test. Android audio output and full Direct3D rendering are not claimed verified.

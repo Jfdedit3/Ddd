@@ -36,7 +36,7 @@ install_fex(){
     for b in FEX FEXServer; do
         if ! LD_LIBRARY_PATH="$prefix/lib" /lib/ld-linux-aarch64.so.1 --list "$prefix/bin/$b"; then
             rm -rf "$stage"
-            fail "FEX incompatible avec les bibliothèques Ubuntu 22.04. Un runtime ARM64 plus récent est nécessaire."
+            fail "FEX incompatible avec les bibliothèques du système Ubuntu. Un runtime ARM64 plus récent est nécessaire."
         fi
     done
     test ! -e "$base/fex-$fex_tag" || fail "Ce runtime est déjà installé"
@@ -135,6 +135,9 @@ case "${1:-help}" in
         env -u VK_INSTANCE_LAYERS /usr/local/lib/ddd/vulkan-probe || exit $?
         echo "Bare ICD works; compatibility layer failed. Not enabling automatically."
         exit 6;;
+    vulkan-device-probe)
+        vulkan_env
+        exec /usr/local/lib/ddd/vulkan-probe --device;;
     vulkan-info)
         command -v vulkaninfo >/dev/null || { apt-get update && apt-get install -y --no-remove vulkan-tools; }
         vulkan_env; vulkaninfo --summary;;

@@ -14,6 +14,8 @@ fi
 echo "=== Vulkan ==="
 timeout -k 2 15 ddd-runtime vulkan-probe
 echo "vulkan_exit=$?"
+timeout -k 2 25 ddd-runtime vulkan-device-probe
+echo "vulkan_device_exit=$?"
 echo "=== GPU profiles ==="
 /usr/local/bin/ddd-gpu test
 echo "gpu_profiles_exit=$?"
@@ -31,6 +33,7 @@ if [[ -x "$prefix/bin/FEX" ]]; then
     rc=$?
     echo "fex_static_exit=$rc"
     rm -rf "$scratch"
+    echo "FEX static test does not validate dynamic x86 applications; full x86 rootfs and Wine/Proton workload still required."
 else
     echo "FEX absent"
 fi
