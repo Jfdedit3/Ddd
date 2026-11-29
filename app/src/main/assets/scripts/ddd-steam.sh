@@ -184,7 +184,29 @@ if [ "${1:-}" = --diagnostic ]; then
     export LD_DEBUG_OUTPUT="$HOME/ddd-steam-loader"
 fi
 set +e
-"${GPU_RUN[@]}" env LIBGL_ALWAYS_SOFTWARE=1 LD_PRELOAD="$XRANDR_PRELOAD$PRELOAD${LD_PRELOAD:+:$LD_PRELOAD}" "$CLIENT/steam" -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu -cef-disable-gpu-compositing "$@" 2>&1 | tee -a "$LOG"
+export SDL_VIDEO_X11_DGAMOUSE=0
+args=(-nobigpicture -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu -cef-disable-gpu-compositing)
+echo "[DDD Steam] Launch mode: native desktop, software CEF" | tee -a "$LOG"
+"${GPU_RUN[@]}" env LIBGL_ALWAYS_SOFTWARE=1 LD_PRELOAD="$XRANDR_PRELOAD$PRELOAD${LD_PRELOAD:+:$LD_PRELOAD}" "$CLIENT/steam" "${args[@]}" "$@" 2>&1 | tee -a "$LOG"
 rc=${PIPESTATUS[0]}
 echo "[DDD Steam] Client exit=$rc" | tee -a "$LOG"
+if [ "$rc" = 139 ] && ! pgrep -x steam >/dev/null && ! pgrep -x steamwebhelper >/dev/null; then
+    # Isolate the hardware ICD and custom webhelper preload from the client UI.
+    # Do not change the system Vulkan configuration or a user's game settings.
+    shopt -s nullglob
+    software_icds=(/usr/share/vulkan/icd.d/lvp_icd*.json /etc/vulkan/icd.d/lvp_icd*.json)
+    if [ "${#software_icds[@]}" -gt 0 ]; then
+        icd=${software_icds[0]}
+        echo "[DDD Steam] Retry after SIGSEGV: Mesa lavapipe UI, stock CEF arguments; ICD=$icd" | tee -a "$LOG"
+        env -u VK_INSTANCE_LAYERS -u VK_LAYER_PATH -u DROIDDECK_HYBRIS_LAYERS \
+            VK_ICD_FILENAMES="$icd" VK_DRIVER_FILES="$icd" \
+            LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe MESA_VK_WSI_DEBUG=sw \
+            LD_PRELOAD="${XRANDR_PRELOAD%:}" \
+            "$CLIENT/steam" -nobigpicture -clientbeta "$CHANNEL" -no-cef-sandbox -cef-ozone-platform=x11 -cef-disable-gpu "$@" 2>&1 | tee -a "$LOG"
+        rc=${PIPESTATUS[0]}
+        echo "[DDD Steam] Software retry exit=$rc" | tee -a "$LOG"
+    else
+        echo "[DDD Steam] Software retry unavailable: lavapipe ICD missing" | tee -a "$LOG"
+    fi
+fi
 exit "$rc"

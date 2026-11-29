@@ -39,7 +39,7 @@ export QT_X11_NO_MITSHM=1 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
 export KWIN_COMPOSE=N
 export DDD_SESSION_DIR="$FB"
 export PIPEWIRE_RUNTIME_DIR="$XDG_RUNTIME_DIR" PULSE_RUNTIME_PATH="$XDG_RUNTIME_DIR/pulse"
-export PULSE_SERVER="unix:$PULSE_RUNTIME_PATH/native"
+export PULSE_SERVER="unix:$PULSE_RUNTIME_PATH/native" PULSE_SINK=ddd_android
 export XDG_MENU_PREFIX=plasma-
 export XDG_SESSION_TYPE=x11 KDE_SESSION_VERSION=6 KDE_FULL_SESSION=true
 # Plasma 6 X11 compatibility is prepared in the verified rootfs image.
@@ -178,7 +178,21 @@ export QT_QUICK_BACKEND=software
 export KWIN_COMPOSE=N
 # Avoid X11 synchronization features that may be missing on Xvfb.
 export KWIN_X11_NO_SYNC=1
-/usr/local/bin/ddd-audio > "$DDD_SESSION_DIR/audio.log" 2>&1 &
+(
+    child=
+    trap '[ -z "$child" ] || { kill "$child" 2>/dev/null || true; wait "$child" 2>/dev/null || true; }; exit 0' TERM INT
+    for attempt in 1 2 3; do
+        echo "Audio service attempt $attempt"
+        /usr/local/bin/ddd-audio &
+        child=$!
+        wait "$child"
+        rc=$?
+        child=
+        echo "Audio service ended: $rc"
+        [ -e "$DDD_SESSION_DIR/stop.request" ] && break
+        sleep 2
+    done
+) > "$DDD_SESSION_DIR/audio.log" 2>&1 &
 audio=$!
 has_wm() {
     local wid
