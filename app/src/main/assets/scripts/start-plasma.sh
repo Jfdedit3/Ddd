@@ -251,7 +251,7 @@ if ! start_wm || ! check_decoration; then
     fi
 fi
 echo "[Plasma] Décorations de fenêtres vérifiées (_NET_FRAME_EXTENTS)."
-startplasma-x11 &
+startplasma-x11 > "$DDD_SESSION_DIR/plasma.log" 2>&1 &
 plasma=$!
 # Plasma may replace the prestarted KWin; confirm decorations after startup.
 for i in $(seq 1 15); do
@@ -272,7 +272,7 @@ if [ ! -e "$HOME/.config/.ddd-panel-v1" ]; then
         touch "$HOME/.config/.ddd-panel-v1"
     fi
 fi
-python3 /root/sdl-input.py "$DDD_SESSION_DIR" &
+python3 /root/sdl-input.py "$DDD_SESSION_DIR" > "$DDD_SESSION_DIR/input.log" 2>&1 &
 input=$!
 # Notifications requested by Android; send via the desktop's own D-Bus session.
 (

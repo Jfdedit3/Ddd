@@ -86,6 +86,19 @@ vulkan_env(){
     export VK_LAYER_PATH="$dir/lib:$layer" VK_INSTANCE_LAYERS=VK_LAYER_DROIDDECK_xclipse
     unset LIBGL_ALWAYS_SOFTWARE
 }
+# Preserve terminal semantics for arbitrary applications; record installer/probe output only.
+mkdir -p /root/.local/state/ddd
+runtime_log=/root/.local/state/ddd/runtime.log
+if [[ -f "$runtime_log" ]] && [[ $(stat -c%s "$runtime_log") -gt 2097152 ]]; then
+    mv -f "$runtime_log" "$runtime_log.1"
+fi
+printf '[%s] runtime action: %s\n' "$(date -Iseconds)" "${1:-help}" >> "$runtime_log"
+case "${1:-help}" in
+    install|vulkan-info)
+        exec > >(tee -a "$runtime_log") 2>&1
+        ;;
+esac
+trap 'rc=$?; printf "[%s] runtime exit: %s\n" "$(date -Iseconds)" "$rc" >> "$runtime_log"' EXIT
 case "${1:-help}" in
     install)
         case "${2:-}" in fex) install_fex;; vulkan) install_vulkan;; *) fail "install fex|vulkan";; esac;;
@@ -100,7 +113,7 @@ case "${1:-help}" in
         exec "$prefix/bin/FEX" "$@";;
     vulkan-info)
         command -v vulkaninfo >/dev/null || { apt-get update && apt-get install -y --no-remove vulkan-tools; }
-        vulkan_env; exec vulkaninfo --summary;;
+        vulkan_env; vulkaninfo --summary;;
     vulkan)
         shift; [[ $# -gt 0 ]] || fail "vulkan PROGRAMME [ARGS]"
         vulkan_env; exec "$@";;

@@ -59,6 +59,10 @@ public class SdlDesktopActivity extends SDLActivity {
         closeWindow.setText("Fermer fenêtre");
         closeWindow.setOnClickListener(v -> { actions.setVisibility(View.GONE); requestCloseWindow(); });
         actions.addView(closeWindow);
+        Button logs = new Button(this);
+        logs.setText("Logs ZIP");
+        logs.setOnClickListener(v -> { actions.setVisibility(View.GONE); DiagnosticLogs.share(this); });
+        actions.addView(logs);
         Button back = new Button(this);
         back.setText("Retour");
         back.setOnClickListener(v -> finish());

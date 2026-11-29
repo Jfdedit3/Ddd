@@ -35,6 +35,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        DiagnosticLogs.start(applicationContext)
         logText = findViewById(R.id.log_text)
         logScroll = findViewById(R.id.log_scroll)
         btnInstall = findViewById(R.id.btn_install)
@@ -47,6 +48,7 @@ class MainActivity : AppCompatActivity() {
         btnStart.setOnClickListener { startPlasma() }
         btnStop.setOnClickListener { stopSession() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { logScroll.fullScroll(android.view.View.FOCUS_DOWN) }
+        findViewById<Button>(R.id.btn_export_logs).setOnClickListener { DiagnosticLogs.share(this) }
         UpdateMonitor.schedule(this)
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
@@ -56,7 +58,7 @@ class MainActivity : AppCompatActivity() {
         }
         UpdateMonitor.checkNow(this)
         updateButtons()
-        appendLog("Ubuntu Plasma 1.11 — composants expérimentaux Vulkan Xclipse et FEX : ddd-runtime help dans Konsole.")
+        appendLog("Ubuntu Plasma 1.12 — composants expérimentaux Vulkan Xclipse et FEX : ddd-runtime help dans Konsole.")
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -159,6 +161,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun appendLog(line: String) {
+        DiagnosticLogs.record(applicationContext, line)
         runOnUiThread {
             if (isDestroyed) return@runOnUiThread
             logBuffer.append(line).append('\n')
