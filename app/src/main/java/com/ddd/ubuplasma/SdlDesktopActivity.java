@@ -58,7 +58,7 @@ public class SdlDesktopActivity extends SDLActivity {
         actions.addView(keyboard);
         Button pc = new Button(this);
         pc.setText("Clavier PC");
-        pc.setOnClickListener(v -> { actions.setVisibility(View.GONE); pcKeyboard.toggle(); });
+        pc.setOnClickListener(v -> { actions.setVisibility(View.GONE); if (pcKeyboard != null) pcKeyboard.toggle(); });
         actions.addView(pc);
         Button closeWindow = new Button(this);
         closeWindow.setText("Fermer fenêtre");
@@ -79,7 +79,9 @@ public class SdlDesktopActivity extends SDLActivity {
         params.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
         params.addRule(RelativeLayout.CENTER_VERTICAL);
         mLayout.addView(controls, params);
-        pcKeyboard = new PcKeyboard(this, mLayout);
+        if (mLayout instanceof RelativeLayout) {
+            pcKeyboard = new PcKeyboard(this, (RelativeLayout) mLayout);
+        }
     }
 
     @Override protected void onResume() {
