@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ddd Store
+Name[fr]=Boutique Ddd
+Comment=Installer les applications Ubuntu ARM64
+Exec=/usr/local/bin/ddd-store
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;
+StartupNotify=true
