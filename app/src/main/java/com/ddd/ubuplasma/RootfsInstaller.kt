@@ -7,6 +7,8 @@ import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import java.util.zip.GZIPInputStream
+import java.io.SequenceInputStream
+import java.util.Collections
 import java.security.MessageDigest
 import java.io.File
 import java.io.FileOutputStream
@@ -31,8 +33,8 @@ class RootfsInstaller(
 ) {
 
     companion object {
-        private const val ROOTFS_URL =
-            "https://github.com/Jfdedit3/Ddd/releases/download/rootfs-droiddeck-ubuntu-r1-rc6-x11/ubuntu-plasma-arm64.tar.gz"
+        private const val ROOTFS_BASE =
+            "https://github.com/Jfdedit3/Ddd/releases/download/rootfs-droiddeck-ubuntu-r1-rc6-x11-parts/"
         private const val BUFFER_SIZE = 512 * 1024
         private const val MAX_CONNECTIONS = 64
         private const val MIN_SEGMENT_SIZE = 1L * 1024 * 1024
@@ -56,11 +58,11 @@ class RootfsInstaller(
             log("Ubuntu + Plasma déjà préparés : aucun téléchargement.")
             return@withContext
         }
-        val archive = download()
+        val archives = download()
         val stage = File(context.filesDir, "ubuntu-installing")
         try {
             log("Extraction Ubuntu officiel DroidDeck 26.04 + Plasma 6…")
-            extract(archive, stage)
+            extract(archives, stage)
             writeEtcFiles(stage)
             copyScripts(stage)
             for (name in listOf("usr/bin/bash", "usr/bin/startplasma-x11", "usr/bin/Xvfb", "usr/bin/python3")) {
@@ -76,10 +78,10 @@ class RootfsInstaller(
                 error("Impossible d'activer le nouveau rootfs")
             }
             if (backup != null) log("Ancien Ubuntu conservé : ${backup.name}")
-            archive.delete()
+            archives.forEach { it.delete() }
             log("Ubuntu + Plasma prêts. Aucun apt install nécessaire.")
         } catch (e: Exception) {
-            log("Archive conservée pour réessayer : ${archive.length() / (1024 * 1024)} Mo.")
+            log("Archive conservée pour réessayer : ${archives.sumOf { it.length() } / (1024 * 1024)} Mo.")
             throw e
         }
     }
@@ -97,16 +99,30 @@ class RootfsInstaller(
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 
-    private fun expectedChecksum(): String {
-        val connection = URL("$ROOTFS_URL.sha256").openConnection() as HttpURLConnection
+    private data class Part(val name: String, val sha: String)
+
+    private fun download(): List<File> {
+        val connection = URL(ROOTFS_BASE + "parts.sha256").openConnection() as HttpURLConnection
         connection.connectTimeout = 15000
         connection.readTimeout = 30000
-        try {
-            if (connection.responseCode != 200) throw IOException("Image préinstallée pas encore publiée (HTTP ${connection.responseCode}). Consulte GitHub Actions.")
-            val value = connection.inputStream.bufferedReader().use { it.readLine().orEmpty().trim().substringBefore(' ') }
-            check(value.matches(Regex("[0-9a-fA-F]{64}"))) { "Empreinte SHA-256 invalide" }
-            return value.lowercase()
+        val parts = try {
+            check(connection.responseCode == 200) { "Image officielle pas encore publiée (HTTP ${connection.responseCode})" }
+            connection.inputStream.bufferedReader().use { reader ->
+                val lines = reader.lineSequence().filter { it.isNotBlank() }.take(33).toList()
+                check(lines.size in 1..32) { "Nombre de parties invalide" }
+                lines.mapIndexed { i, line ->
+                    val fields = line.trim().split(Regex("\\s+"), limit = 2)
+                    check(fields.size == 2 && fields[0].matches(Regex("[0-9a-f]{64}"))) { "SHA-256 invalide" }
+                    val name = "ubuntu-plasma-arm64.tar.gz.part-" + String.format(Locale.ROOT, "%03d", i)
+                    check(fields[1] == name) { "Ordre ou nom de partie invalide" }
+                    Part(name, fields[0])
+                }
+            }
         } finally { connection.disconnect() }
+        return parts.mapIndexed { i, part ->
+            log("Téléchargement Ubuntu : partie ${i+1}/${parts.size}")
+            downloadPart(part)
+        }
     }
 
     private data class Segment(val start: Long, val end: Long, val file: File) {
@@ -115,7 +131,7 @@ class RootfsInstaller(
 
     private class RangeUnsupported : IOException("Le serveur ne prend pas en charge les plages HTTP.")
 
-    private fun openDownload(start: Long, end: Long? = null): HttpURLConnection {
+    private fun openDownload(part: Part, start: Long, end: Long? = null): HttpURLConnection {
         return (URL(ROOTFS_URL).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20000
             readTimeout = 20000
@@ -125,8 +141,8 @@ class RootfsInstaller(
         }
     }
 
-    private fun probeSize(): Long? {
-        val connection = openDownload(0, 0)
+    private fun probeSize(part: Part): Long? {
+        val connection = openDownload(part, 0, 0)
         try {
             if (connection.responseCode != 206) return null
             val match = Regex("bytes 0-0/([0-9]+)").matchEntire(connection.getHeaderField("Content-Range").orEmpty())
@@ -135,14 +151,14 @@ class RootfsInstaller(
         } finally { connection.disconnect() }
     }
 
-    private fun downloadSegment(segment: Segment, total: Long) {
+    private fun downloadSegment(part: Part, segment: Segment, total: Long) {
         if (segment.file.length() > segment.size) segment.file.delete()
         repeat(5) { attempt ->
             if (Thread.currentThread().isInterrupted) throw InterruptedException()
             val have = segment.file.length()
             if (have == segment.size) return
             val from = segment.start + have
-            val connection = openDownload(from, segment.end)
+            val connection = openDownload(part, from, segment.end)
             try {
                 val status = connection.responseCode
                 if (status == 200) throw RangeUnsupported()
@@ -175,12 +191,12 @@ class RootfsInstaller(
         }
     }
 
-    private fun download(): File {
-        val destination = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz")
-        val partial = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part")
-        val partialHash = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part.sha256")
-        val segmentRoot = File(context.filesDir, "ubuntu-plasma-segments")
-        val expected = expectedChecksum()
+    private fun downloadPart(part: Part): File {
+        val destination = File(context.filesDir, part.name)
+        val partial = File(context.filesDir, part.name + ".partial")
+        val partialHash = File(context.filesDir, part.name + ".partial.sha256")
+        val segmentRoot = File(context.filesDir, part.name + ".segments")
+        val expected = part.sha
         if (destination.isFile) {
             log("Vérification de l'archive existante…")
             if (checksum(destination) == expected) return destination
@@ -191,10 +207,10 @@ class RootfsInstaller(
             segmentRoot.deleteRecursively()
             partialHash.writeText(expected)
         }
-        val total = try { probeSize() } catch (e: IOException) { null }
+        val total = try { probeSize(part) } catch (e: IOException) { null }
         if (total == null) {
             log("Téléchargement simple : plages HTTP indisponibles.")
-            return downloadSequential()
+            return downloadSequential(part)
         }
         if (partial.length() > total) partial.delete()
         if (partial.length() == total) {
@@ -227,7 +243,7 @@ class RootfsInstaller(
         log("Téléchargement rapide : ${segments.size} connexions parallèles.")
         val pool = Executors.newFixedThreadPool(segments.size)
         val futures = segments.map { segment ->
-            pool.submit(Callable<Unit> { downloadSegment(segment, total) })
+            pool.submit(Callable<Unit> { downloadSegment(part, segment, total) })
         }
         var fallback = false
         var lastBytes = downloaded()
@@ -260,13 +276,13 @@ class RootfsInstaller(
         }
         if (fallback) {
             log("Le serveur a refusé les segments : retour au téléchargement simple.")
-            val result = downloadSequential()
+            val result = downloadSequential(part)
             segmentRoot.deleteRecursively()
             return result
         }
 
         // Assemble into a distinct file so an interrupted assembly cannot destroy the old prefix.
-        val assembled = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.assembling")
+        val assembled = File(context.filesDir, part.name + ".assembling")
         log("Assemblage des segments…")
         try {
             FileOutputStream(assembled).buffered(BUFFER_SIZE).use { output ->
@@ -293,11 +309,11 @@ class RootfsInstaller(
         }
     }
 
-    private fun downloadSequential(): File {
-        val destination = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz")
-        val partial = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part")
-        val partialHash = File(context.filesDir, "ubuntu-plasma-arm64.tar.gz.part.sha256")
-        val expected = expectedChecksum()
+    private fun downloadSequential(part: Part): File {
+        val destination = File(context.filesDir, part.name)
+        val partial = File(context.filesDir, part.name + ".partial")
+        val partialHash = File(context.filesDir, part.name + ".partial.sha256")
+        val expected = part.sha
         if (destination.isFile) {
             log("Vérification de l'archive existante…")
             if (checksum(destination) == expected) return destination
@@ -372,7 +388,7 @@ class RootfsInstaller(
 
     private data class ArchiveLink(val target: File, val name: String, val symbolic: Boolean)
 
-    private fun extract(archive: File, destination: File) {
+    private fun extract(archives: List<File>, destination: File) {
         // Never follow old guest symlinks when removing an incomplete rootfs.
         if (Files.exists(destination.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             Files.walk(destination.toPath()).use { entries ->
@@ -383,7 +399,7 @@ class RootfsInstaller(
         val links = mutableListOf<ArchiveLink>()
         val directories = mutableListOf<Pair<File, Int>>()
         var extracted = 0
-        TarArchiveInputStream(GZIPInputStream(archive.inputStream().buffered(BUFFER_SIZE), BUFFER_SIZE)).use { tar ->
+        TarArchiveInputStream(GZIPInputStream(SequenceInputStream(Collections.enumeration(archives.map { it.inputStream() })).buffered(BUFFER_SIZE), BUFFER_SIZE)).use { tar ->
             while (true) {
                 val entry: TarArchiveEntry = tar.nextTarEntry ?: break
                 val target = resolvedTarget(destination, entry.name) ?: continue

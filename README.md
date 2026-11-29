@@ -1,3 +1,5 @@
 # Ddd 2.1
 
 Restores the original Ddd Android interface, console, keyboard, foreground service, APK updater and diagnostic ZIP. Only the Ubuntu image is replaced. The build downloads the official DroidDeck Ubuntu 26.04 ARM64 runtime (ubuntu-r1-rc6) and matching Plasma desktop delta, verifies the published SHA-256 checksums, applies the desktop overlay and adds the X11 compatibility packages required by Ddd's existing SDL frontend. The previous Ubuntu directory is backed up during installation. No DroidDeck Android launcher is included. The upstream image is a release candidate; this is not the upstream Wayland engine. Hardware Vulkan/FEX remain device-dependent and are not validated by the rootfs build. See https://github.com/Droid-Deck/DroidDeck and https://github.com/Droid-Deck/DroidDeck-Components.
+
+Version 2.2: The verified rootfs is published in ordered 1 GiB parts, each with its own SHA-256. The app downloads and resumes each part, then extracts the concatenated gzip stream without building a second giant archive.
