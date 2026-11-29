@@ -19,7 +19,8 @@ if [[ -x "$prefix/bin/FEX" ]]; then
     mkdir -p "$scratch/bin"
     cp /usr/local/lib/ddd/fex-probe-x86_64 "$scratch/bin/probe"
     export FEX_ROOTFS="$scratch"
-    timeout -k 2 20 "$prefix/bin/FEX" "$scratch/bin/probe"
+    unset LD_LIBRARY_PATH
+    timeout -k 2 20 ddd-runtime fex-exec "$scratch/bin/probe"
     rc=$?
     echo "fex_static_exit=$rc"
     rm -rf "$scratch"

@@ -40,3 +40,6 @@ Plasma uses script startup instead of systemd, PRoot shared-memory bind avoids t
 
 ## 1.16 — experimental DXVK GPU identity profiles
 Run `ddd-gpu list`, `ddd-gpu select 1050ti` (or 1060, 1070, 1080, 1660ti, 2060, 2060super, native), then `ddd-gpu run COMMAND [ARGS]` with an existing Wine/Proton DXVK workload. Profiles change DXGI/D3D9 identity only, never VRAM or hardware features. Startup checks configuration and physical Vulkan; actual DXVK logs are captured when launched through the wrapper and exported in the diagnostic ZIP. Wine/Proton and working DXVK are prerequisites, not installed by this feature.
+
+## 1.17
+Vulkan ICD dependency search path fixed; loader diagnostics and isolated layer retry added. FEX launcher supports a separately provisioned ARM64 runtime under /opt/ddd-runtime/fex-host/usr/lib; this runtime must be supplied before the newer FEX can work. System glibc is unchanged.

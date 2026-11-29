@@ -84,6 +84,9 @@ vulkan_env(){
     export HYBRIS_LD_LIBRARY_PATH=/system/lib64:/system_ext/lib64:/vendor/lib64/egl:/vendor/lib64/hw:/vendor/lib64
     export VK_ICD_FILENAMES="$dir/icd.json" VK_DRIVER_FILES="$dir/icd.json"
     export VK_LAYER_PATH="$dir/lib:$layer" VK_INSTANCE_LAYERS=VK_LAYER_DROIDDECK_xclipse
+    export LD_LIBRARY_PATH="$dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export DROIDDECK_HYBRIS_LAYERS="$dir/lib"
+    export VK_LOADER_DEBUG="${VK_LOADER_DEBUG:-error,warn}"
     unset LIBGL_ALWAYS_SOFTWARE
 }
 # Preserve terminal semantics for arbitrary applications; record installer/probe output only.
@@ -109,10 +112,29 @@ case "${1:-help}" in
         prefix="$base/fex-$fex_tag/usr/local"
         test -x "$prefix/bin/FEX" || fail "Lance ddd-runtime install fex"
         test -d "$root" && test -e "$root/lib64/ld-linux-x86-64.so.2" || fail "Rootfs x86-64 extrait requis"
-        export FEX_ROOTFS="$root" PATH="$prefix/bin:$PATH" LD_LIBRARY_PATH="$prefix/lib"
+        export FEX_ROOTFS="$root"
+        exec "$0" fex-exec "$@";;
+    fex-exec)
+        shift
+        prefix="$base/fex-$fex_tag/usr/local"
+        compat="$base/fex-host/usr/lib"
+        if [[ -x "$compat/ld-linux-aarch64.so.1" ]]; then
+            export PATH="$prefix/bin:$PATH"
+            exec "$compat/ld-linux-aarch64.so.1" --library-path "$compat:$prefix/lib" "$prefix/bin/FEX" "$@"
+        fi
+        export PATH="$prefix/bin:$PATH" LD_LIBRARY_PATH="$prefix/lib"
         exec "$prefix/bin/FEX" "$@";;
     vulkan-probe)
-        vulkan_env; exec /usr/local/lib/ddd/vulkan-probe;;
+        vulkan_env
+        export VK_LOADER_DEBUG=all
+        echo "ICD dependencies:"
+        /lib/ld-linux-aarch64.so.1 --list "$base/hybris/lib/libhybris-vulkan-icd.so.0" || true
+        echo "Testing Xclipse compatibility layer"
+        if /usr/local/lib/ddd/vulkan-probe; then exit 0; fi
+        echo "Retry without explicit Xclipse layer (diagnostic only)"
+        env -u VK_INSTANCE_LAYERS /usr/local/lib/ddd/vulkan-probe || exit $?
+        echo "Bare ICD works; compatibility layer failed. Not enabling automatically."
+        exit 6;;
     vulkan-info)
         command -v vulkaninfo >/dev/null || { apt-get update && apt-get install -y --no-remove vulkan-tools; }
         vulkan_env; vulkaninfo --summary;;
