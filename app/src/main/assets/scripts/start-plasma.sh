@@ -36,7 +36,12 @@ SESSION="${3:?Identifiant de session manquant}"
 FB="/tmp/ddd-sdl-$SESSION"
 export XDG_RUNTIME_DIR="$FB/xdg" XDG_CURRENT_DESKTOP=KDE
 export QT_X11_NO_MITSHM=1 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
-export KWIN_COMPOSE=Q
+export KWIN_COMPOSE=N
+export DDD_SESSION_DIR="$FB"
+# Xvfb does not require an OpenGL compositor for window decorations.
+if command -v kwriteconfig5 >/dev/null; then
+    kwriteconfig5 --file kwinrc --group Compositing --key Enabled false
+fi
 mkdir -p "$FB" "$XDG_RUNTIME_DIR" /tmp/.X11-unix
 chmod 700 "$FB" "$XDG_RUNTIME_DIR"
 export XAUTHORITY="$FB/Xauthority"
@@ -94,7 +99,30 @@ fi
 echo "[SDL] Affichage $DISPLAY prêt."
 python3 /root/sdl-input.py "$FB" &
 IP=$!
-dbus-run-session -- startplasma-x11 &
+dbus-run-session -- bash -c '
+    startplasma-x11 &
+    plasma=$!
+    trap "kill -TERM $plasma 2>/dev/null || true" EXIT
+    # Plasma can launch even if KWin failed; wait for an EWMH window manager.
+    for i in $(seq 1 20); do
+        if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -Eq "0x[1-9a-fA-F][0-9a-fA-F]*"; then
+            echo "[Plasma] Gestionnaire de fenêtres actif."
+            break
+        fi
+        kill -0 "$plasma" 2>/dev/null || exit 1
+        sleep 1
+    done
+    if ! xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -Eq "0x[1-9a-fA-F][0-9a-fA-F]*"; then
+        echo "[Plasma] Relance de KWin X11 sans composition."
+        kwin_x11 --replace > "$DDD_SESSION_DIR/kwin.log" 2>&1 &
+        sleep 3
+        if ! xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -Eq "0x[1-9a-fA-F][0-9a-fA-F]*"; then
+            echo "[Plasma] KWin non détecté. Journal :"
+            cat "$DDD_SESSION_DIR/kwin.log" || true
+        fi
+    fi
+    wait "$plasma"
+' &
 PP=$!
 # Explicit graceful shutdown request from Android.
 (

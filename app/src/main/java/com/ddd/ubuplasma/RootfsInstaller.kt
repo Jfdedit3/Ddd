@@ -506,5 +506,12 @@ class RootfsInstaller(
             }
             target.setExecutable(true)
         }
+        val updater = File(destination, "usr/local/bin/ddd-update")
+        updater.parentFile?.mkdirs()
+        context.assets.open("scripts/ddd-update.py").use { input ->
+            FileOutputStream(updater).use { output -> input.copyTo(output) }
+        }
+        updater.setExecutable(true)
+        File(rootHome, ".ddd-apk-version").writeText(context.packageManager.getPackageInfo(context.packageName, 0).versionCode.toString())
     }
 }

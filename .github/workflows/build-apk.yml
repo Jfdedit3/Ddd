@@ -14,6 +14,8 @@ jobs:
   build:
     name: Build Ubuntu Plasma APK (arm64)
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -182,6 +184,26 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Publish signed APK for console updates
+        if: github.repository == 'Jfdedit3/Ddd' && (github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'vibe/ubuntu-plasma-apk-c468af') || github.ref == 'refs/heads/vibe/ubuntu-plasma-apk-c468af')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          CODE=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts)
+          VERSION=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          test -n "$CODE" && test -n "$VERSION"
+          TAG="ddd-apk-$CODE"
+          mkdir -p "$RUNNER_TEMP/ddd-publish"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ddd-publish/ddd-$CODE.apk"
+          (cd "$RUNNER_TEMP/ddd-publish" && sha256sum "ddd-$CODE.apk" > "ddd-$CODE.apk.sha256")
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$TARGET_SHA" --draft --title "Ubuntu Plasma $VERSION" --notes "Signed Android ARM64 APK. Install as an update; rootfs remains unchanged."
+          fi
+          gh release upload "$TAG" "$RUNNER_TEMP/ddd-publish/ddd-$CODE.apk" "$RUNNER_TEMP/ddd-publish/ddd-$CODE.apk.sha256" --clobber
+          gh release edit "$TAG" --draft=false --latest=false
 
       - name: Remove temporary signing key
         if: always()

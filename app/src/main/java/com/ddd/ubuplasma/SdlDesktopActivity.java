@@ -1,13 +1,27 @@
 package com.ddd.ubuplasma;
 
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import org.libsdl.app.SDLActivity;
+import java.io.File;
 
 public class SdlDesktopActivity extends SDLActivity {
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private ApkUpdateBridge updates;
+    private boolean resumed = false;
+    private final Runnable poll = new Runnable() {
+        @Override public void run() {
+            if (resumed && updates != null) updates.poll();
+            if (resumed) handler.postDelayed(this, 1000);
+        }
+    };
+
     @Override protected String[] getLibraries() {
         return new String[] {"SDL2", "ddd_sdl"};
     }
@@ -19,23 +33,62 @@ public class SdlDesktopActivity extends SDLActivity {
         };
     }
     private static native void requestKeyboard();
+    private static native void requestCloseWindow();
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         if (mLayout == null) return;
+        String framebuffer = getIntent().getStringExtra("framebuffer");
+        if (framebuffer != null) updates = new ApkUpdateBridge(this, new File(framebuffer).getParentFile());
+
         LinearLayout controls = new LinearLayout(this);
         controls.setGravity(Gravity.CENTER_VERTICAL);
         controls.setOrientation(LinearLayout.HORIZONTAL);
+        Button toggle = new Button(this);
+        toggle.setText("⋮");
+        toggle.setMinWidth(0);
+        toggle.setMinimumWidth(0);
+        toggle.setContentDescription("Commandes Android");
+        LinearLayout actions = new LinearLayout(this);
+        actions.setVisibility(View.GONE);
         Button keyboard = new Button(this);
         keyboard.setText("Clavier");
-        keyboard.setOnClickListener(v -> requestKeyboard());
-        controls.addView(keyboard);
-        Button close = new Button(this);
-        close.setText("Retour");
-        close.setOnClickListener(v -> finish());
-        controls.addView(close);
+        keyboard.setOnClickListener(v -> { actions.setVisibility(View.GONE); requestKeyboard(); });
+        actions.addView(keyboard);
+        Button closeWindow = new Button(this);
+        closeWindow.setText("Fermer fenêtre");
+        closeWindow.setOnClickListener(v -> { actions.setVisibility(View.GONE); requestCloseWindow(); });
+        actions.addView(closeWindow);
+        Button back = new Button(this);
+        back.setText("Retour");
+        back.setOnClickListener(v -> finish());
+        actions.addView(back);
+        toggle.setOnClickListener(v -> actions.setVisibility(actions.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        controls.addView(actions);
+        controls.addView(toggle);
         RelativeLayout.LayoutParams params = new RelativeLayout.LayoutParams(-2, -2);
         params.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
-        params.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+        params.addRule(RelativeLayout.CENTER_VERTICAL);
         mLayout.addView(controls, params);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (updates != null) updates.resumePending();
+        handler.removeCallbacks(poll);
+        handler.post(poll);
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        handler.removeCallbacks(poll);
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        handler.removeCallbacks(poll);
+        if (updates != null) updates.close();
+        super.onDestroy();
     }
 }

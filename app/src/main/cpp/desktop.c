@@ -81,6 +81,10 @@ JNIEXPORT void JNICALL Java_com_ddd_ubuplasma_SdlDesktopActivity_requestKeyboard
     (void)env; (void)clazz;
     SDL_Event e; SDL_zero(e); e.type=SDL_USEREVENT; SDL_PushEvent(&e);
 }
+JNIEXPORT void JNICALL Java_com_ddd_ubuplasma_SdlDesktopActivity_requestCloseWindow(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    SDL_Event e; SDL_zero(e); e.type=SDL_USEREVENT; e.user.code=1; SDL_PushEvent(&e);
+}
 int main(int argc, char **argv) {
     if (argc != 4 || strlen(argv[3]) != 32) return 1;
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
@@ -125,7 +129,12 @@ int main(int argc, char **argv) {
             switch(e.type) {
                 case SDL_QUIT: running=0; break;
                 case SDL_USEREVENT:
-                    if(SDL_IsTextInputActive()) SDL_StopTextInput(); else SDL_StartTextInput();
+                    if(e.user.code == 1) {
+                        event(fd,4,0xffe9,1,0);
+                        event(fd,4,0xffc1,1,0);
+                        event(fd,4,0xffc1,0,0);
+                        event(fd,4,0xffe9,0,0);
+                    } else if(SDL_IsTextInputActive()) SDL_StopTextInput(); else SDL_StartTextInput();
                     break;
                 case SDL_MOUSEMOTION: event(fd,1,e.motion.x,e.motion.y,0); break;
                 case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP:
