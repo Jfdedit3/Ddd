@@ -35,6 +35,11 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
         val process = builder(listOf(prootBin.absolutePath, "--version")).start()
         val output = process.inputStream.bufferedReader().use { it.readText() }
         check(process.waitFor() == 0) { "PRoot ne démarre pas : $output" }
+        val help = builder(listOf(prootBin.absolutePath, "--help")).start()
+        val helpText = help.inputStream.bufferedReader().use { it.readText() }
+        help.waitFor()
+        check(helpText.contains("--sysvipc")) { "PRoot ne prend pas en charge System V IPC." }
+        log("PRoot : émulation System V IPC disponible.")
         log("PRoot ARM64 disponible : ${output.lineSequence().firstOrNull().orEmpty()}")
     }
 
@@ -64,6 +69,7 @@ class ProotSession(context: Context, private val log: (String) -> Unit) {
             prootBin.absolutePath,
             "--kill-on-exit",
             "--link2symlink",
+            "--sysvipc",
             "-0",
             "-r", rootfs.absolutePath,
             "-w", "/root",

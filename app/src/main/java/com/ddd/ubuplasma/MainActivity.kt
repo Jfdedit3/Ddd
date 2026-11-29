@@ -48,7 +48,7 @@ class MainActivity : AppCompatActivity() {
         btnStop.setOnClickListener { stopSession() }
         findViewById<Button>(R.id.btn_log).setOnClickListener { logScroll.fullScroll(android.view.View.FOCUS_DOWN) }
         updateButtons()
-        appendLog("Ubuntu Plasma 1.8 — jusqu'à 64 connexions parallèles, image préinstallée, sans installation APT.")
+        appendLog("Ubuntu Plasma 1.8.1 — jusqu'à 64 connexions parallèles, image préinstallée, sans installation APT.")
     }
 
     private fun updateButtons() {
