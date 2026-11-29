@@ -163,6 +163,30 @@ jobs:
           cp "$TEST/test" "$TEST/steamwebhelper"
           (cd "$TEST" && LD_PRELOAD="$TEST/libtest.so" ./test)
 
+      - name: Build upstream Xclipse Vulkan layer
+        run: |
+          set -euo pipefail
+          UPSTREAM=2365b77d42d971a04df713c0a9e924f1dee8df1b
+          WORK="$RUNNER_TEMP/ddd-xclipse"
+          DEST="$GITHUB_WORKSPACE/app/src/main/assets/xclipse"
+          mkdir -p "$WORK" "$DEST"
+          BASE="https://raw.githubusercontent.com/Droid-Deck/DroidDeck/$UPSTREAM"
+          for FILE in xclipse_layer.c device_chain.inc VkLayer_droiddeck_xclipse.json; do
+            curl -fsSL --retry 3 "$BASE/tools/linuxfs/xclipse-layer/$FILE" -o "$WORK/$FILE"
+          done
+          curl -fsSL --retry 3 "$BASE/LICENSE" -o "$DEST/DroidDeck-LICENSE"
+          curl -fsSL --retry 3 https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.3.275.tar.gz -o "$WORK/headers.tar.gz"
+          mkdir "$WORK/headers"
+          tar -xzf "$WORK/headers.tar.gz" --strip-components=1 -C "$WORK/headers"
+          aarch64-linux-gnu-gcc -O2 -shared -fPIC -I"$WORK/headers/include" "$WORK/xclipse_layer.c" -ldl -pthread -o "$DEST/libVkLayer_droiddeck_xclipse.so"
+          cp "$WORK/VkLayer_droiddeck_xclipse.json" "$DEST/"
+          readelf -h "$DEST/libVkLayer_droiddeck_xclipse.so" | grep -q AArch64
+          if readelf -V "$DEST/libVkLayer_droiddeck_xclipse.so" | grep -Eq 'GLIBC_2\.(3[6-9]|[4-9][0-9])'; then
+            echo "::error::Xclipse layer requires newer glibc than Jammy"
+            exit 1
+          fi
+          bash -n app/src/main/assets/scripts/ddd-runtime.sh
+
       - name: Build APKs
         run: |
           gradle -p . --no-daemon assembleDebug assembleRelease

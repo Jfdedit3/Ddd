@@ -509,7 +509,8 @@ class RootfsInstaller(
         for ((asset, relative) in listOf(
             "install-default-apps.sh" to "usr/local/bin/ddd-install-apps",
             "steam-arm64-install.py" to "usr/local/lib/ddd/steam-arm64-install.py",
-            "ddd-steam.sh" to "usr/local/bin/ddd-steam"
+            "ddd-steam.sh" to "usr/local/bin/ddd-steam",
+            "ddd-runtime.sh" to "usr/local/bin/ddd-runtime"
         )) {
             val file = File(destination, relative)
             file.parentFile?.mkdirs()
@@ -517,6 +518,13 @@ class RootfsInstaller(
                 FileOutputStream(file).use { output -> input.copyTo(output) }
             }
             file.setExecutable(true)
+        }
+        for (name in listOf("libVkLayer_droiddeck_xclipse.so", "VkLayer_droiddeck_xclipse.json", "DroidDeck-LICENSE")) {
+            val layerFile = File(destination, "usr/local/lib/ddd/xclipse/$name")
+            layerFile.parentFile?.mkdirs()
+            context.assets.open("xclipse/$name").use { input ->
+                FileOutputStream(layerFile).use { output -> input.copyTo(output) }
+            }
         }
         val steamCompat = File(destination, "usr/local/lib/ddd/libddd-webhelper.so")
         steamCompat.parentFile?.mkdirs()

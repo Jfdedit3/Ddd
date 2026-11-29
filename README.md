@@ -16,3 +16,7 @@ The separate Build Ubuntu Plasma rootfs workflow builds a native ARM64 Ubuntu 22
 
 ## Default applications (1.8)
 Fresh installations use rootfs-sdl-jammy-v2 with Brave ARM64 and the experimental native Steam ARM64 client. Existing installations keep their data and install only missing apps once in the background at desktop start. See /root/ddd-default-apps.log; retry with ddd-install-apps. Brave's PRoot launcher disables Chromium sandboxing, which reduces security. Steam's ARM64 client is not officially supported on Android PRoot; game emulation and GPU passthrough are not included.
+
+
+## 1.11 — experimental DroidDeck runtime
+In Konsole, run `ddd-runtime help`. `ddd-runtime install vulkan` downloads the SHA-256-pinned libhybris bridge; `ddd-runtime vulkan-info` tests the Samsung driver. `ddd-runtime install fex` downloads DroidDeck's pinned FEX build, checking host libraries before activation; `ddd-runtime fex ROOTFS_X86_64 PROGRAM [ARGS]` requires an extracted x86-64 rootfs. FEX/host ABI and Xclipse DRM access must be validated on the phone. Xvfb/SDL remains software-rendered; this is not a Wayland port, and x86 GPU thunks are not integrated yet. Upstream source and license: https://github.com/Droid-Deck/DroidDeck/tree/2365b77d42d971a04df713c0a9e924f1dee8df1b . FEX source: https://github.com/FEX-Emu/FEX .

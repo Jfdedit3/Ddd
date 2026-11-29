@@ -56,7 +56,7 @@ class MainActivity : AppCompatActivity() {
         }
         UpdateMonitor.checkNow(this)
         updateButtons()
-        appendLog("Ubuntu Plasma 1.10.4 — jusqu'à 64 connexions parallèles, image préinstallée, sans installation APT.")
+        appendLog("Ubuntu Plasma 1.11 — composants expérimentaux Vulkan Xclipse et FEX : ddd-runtime help dans Konsole.")
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

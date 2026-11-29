@@ -54,7 +54,8 @@ static char **adapt(const char *path, char *const argv[], char **features) {
     out[used++]=*features;
     out[used]=NULL;
     static const char note[]="[DDD] Steam webhelper: adapted X11 software browser arguments\n";
-    write(2,note,sizeof(note)-1);
+    ssize_t written = write(2,note,sizeof(note)-1);
+    (void)written;
     return out;
 }
 
