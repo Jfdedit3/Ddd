@@ -186,6 +186,8 @@ jobs:
             exit 1
           fi
           bash -n app/src/main/assets/scripts/ddd-runtime.sh
+          bash -n app/src/main/assets/scripts/ddd-store.sh
+          python3 -m py_compile app/src/main/assets/scripts/ddd-store.py
 
       - name: Build APKs
         run: |

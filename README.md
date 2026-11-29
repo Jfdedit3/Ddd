@@ -28,3 +28,7 @@ Use **Exporter les logs (ZIP)** in the Android console or **⋮ → Logs ZIP** i
 
 ## 1.13 — background Ubuntu session
 A user-started Android foreground service owns PRoot/Plasma independently of the activity. Home, switching apps, and closing the desktop viewer no longer intentionally stop Ubuntu. The persistent notification opens Ddd and provides an explicit stop action. A partial wake lock is held only during the session and released when stopped. Android/Samsung can still kill the app under resource pressure, force-stop or restrictive background policies; no automatic restart occurs after a process kill.
+
+
+## 1.14 — Ddd Store and PC keyboard
+Ddd Store uses configured APT repositories on ARM64, with curated applications, package search, install/remove, and live logs. First launch installs python3-tk if needed. The SDL menu offers separate Android and PC keyboards, including AZERTY/QWERTY letter arrangements, modifiers and function keys. No Snap or APK support. Device validation required.

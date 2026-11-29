@@ -510,7 +510,10 @@ class RootfsInstaller(
             "install-default-apps.sh" to "usr/local/bin/ddd-install-apps",
             "steam-arm64-install.py" to "usr/local/lib/ddd/steam-arm64-install.py",
             "ddd-steam.sh" to "usr/local/bin/ddd-steam",
-            "ddd-runtime.sh" to "usr/local/bin/ddd-runtime"
+            "ddd-runtime.sh" to "usr/local/bin/ddd-runtime",
+            "ddd-store.sh" to "usr/local/bin/ddd-store",
+            "ddd-store.py" to "usr/local/lib/ddd/store.py",
+            "ddd-store.desktop" to "usr/share/applications/ddd-store.desktop"
         )) {
             val file = File(destination, relative)
             file.parentFile?.mkdirs()

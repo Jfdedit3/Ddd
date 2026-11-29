@@ -86,6 +86,16 @@ JNIEXPORT void JNICALL Java_com_ddd_ubuplasma_SdlDesktopActivity_requestCloseWin
     (void)env; (void)clazz;
     SDL_Event e; SDL_zero(e); e.type=SDL_USEREVENT; e.user.code=1; SDL_PushEvent(&e);
 }
+JNIEXPORT void JNICALL Java_com_ddd_ubuplasma_PcKeyboard_sendKey(JNIEnv *env, jclass clazz, jint symbol, jboolean down) {
+    (void)env; (void)clazz;
+    SDL_Event e; SDL_zero(e); e.type=SDL_USEREVENT; e.user.code=2;
+    e.user.data1=(void*)(intptr_t)symbol; e.user.data2=(void*)(intptr_t)(down ? 1 : 0);
+    SDL_PushEvent(&e);
+}
+JNIEXPORT void JNICALL Java_com_ddd_ubuplasma_PcKeyboard_disableIme(JNIEnv *env, jclass clazz) {
+    (void)env; (void)clazz;
+    SDL_Event e; SDL_zero(e); e.type=SDL_USEREVENT; e.user.code=3; SDL_PushEvent(&e);
+}
 int main(int argc, char **argv) {
     if (argc != 4 || strlen(argv[3]) != 32) return 1;
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
@@ -140,7 +150,10 @@ int main(int argc, char **argv) {
                         event(fd,4,0xffc1,1,0);
                         event(fd,4,0xffc1,0,0);
                         event(fd,4,0xffe9,0,0);
-                    } else if(SDL_IsTextInputActive()) SDL_StopTextInput(); else SDL_StartTextInput();
+                    } else if(e.user.code == 2) {
+                        event(fd,4,(int32_t)(intptr_t)e.user.data1,(int32_t)(intptr_t)e.user.data2,0);
+                    } else if(e.user.code == 3) { SDL_StopTextInput(); }
+                    else if(SDL_IsTextInputActive()) SDL_StopTextInput(); else SDL_StartTextInput();
                     break;
                 case SDL_FINGERDOWN: {
                     float x=e.tfinger.x, y=e.tfinger.y;

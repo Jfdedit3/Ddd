@@ -222,7 +222,7 @@ public final class DiagnosticLogs {
                 entry(zip, "android-exit-history.txt", exits(c));
                 File logs = folder(c).getCanonicalFile();
                 for (String name : new String[]{"console.log","console.log.1","android.log","android.log.1"}) add(zip,logs,name,"android/"+name,notes);
-                for (String name : new String[]{"etc/os-release","usr/lib/os-release","root/ddd-default-apps.log","root/ddd-steam-launch.log","root/.local/state/ddd/runtime.log","root/.local/state/ddd/runtime.log.1"})
+                for (String name : new String[]{"etc/os-release","usr/lib/os-release","root/ddd-default-apps.log","root/ddd-steam-launch.log","root/.local/state/ddd/store.log","root/.local/state/ddd/store.log.1","root/.local/state/ddd/runtime.log","root/.local/state/ddd/runtime.log.1"})
                     add(zip,root,name,"ubuntu/"+name,notes);
                 for (String name : new String[]{"bootstrap_log.txt","console_log.txt","webhelper.txt","cef_log.txt","connection_log.txt","shader_log.txt","compat_log.txt","systemmanager.txt"})
                     add(zip,root,"root/.local/share/Steam/logs/"+name,"steam/"+name,notes);

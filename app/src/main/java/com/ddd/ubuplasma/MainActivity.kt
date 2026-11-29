@@ -82,7 +82,7 @@ class MainActivity : AppCompatActivity() {
         }
         UpdateMonitor.checkNow(this)
         updateButtons()
-        appendLog("Ubuntu Plasma 1.13 — session en arrière-plan et export des logs ZIP.")
+        appendLog("Ubuntu Plasma 1.14 — Ddd Store et clavier PC.")
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

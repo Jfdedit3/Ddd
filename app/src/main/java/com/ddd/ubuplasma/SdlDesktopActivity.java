@@ -15,6 +15,7 @@ public class SdlDesktopActivity extends SDLActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private ApkUpdateBridge updates;
     private boolean resumed = false;
+    private PcKeyboard pcKeyboard;
     private final Runnable poll = new Runnable() {
         @Override public void run() {
             if (resumed && updates != null) updates.poll();
@@ -52,9 +53,13 @@ public class SdlDesktopActivity extends SDLActivity {
         LinearLayout actions = new LinearLayout(this);
         actions.setVisibility(View.GONE);
         Button keyboard = new Button(this);
-        keyboard.setText("Clavier");
-        keyboard.setOnClickListener(v -> { actions.setVisibility(View.GONE); requestKeyboard(); });
+        keyboard.setText("Clavier Android");
+        keyboard.setOnClickListener(v -> { actions.setVisibility(View.GONE); if(pcKeyboard != null) pcKeyboard.hide(); requestKeyboard(); });
         actions.addView(keyboard);
+        Button pc = new Button(this);
+        pc.setText("Clavier PC");
+        pc.setOnClickListener(v -> { actions.setVisibility(View.GONE); pcKeyboard.toggle(); });
+        actions.addView(pc);
         Button closeWindow = new Button(this);
         closeWindow.setText("Fermer fenêtre");
         closeWindow.setOnClickListener(v -> { actions.setVisibility(View.GONE); requestCloseWindow(); });
@@ -74,6 +79,7 @@ public class SdlDesktopActivity extends SDLActivity {
         params.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
         params.addRule(RelativeLayout.CENTER_VERTICAL);
         mLayout.addView(controls, params);
+        pcKeyboard = new PcKeyboard(this, mLayout);
     }
 
     @Override protected void onResume() {
@@ -86,6 +92,7 @@ public class SdlDesktopActivity extends SDLActivity {
 
     @Override protected void onPause() {
         resumed = false;
+        if (pcKeyboard != null) pcKeyboard.hide();
         handler.removeCallbacks(poll);
         super.onPause();
     }
