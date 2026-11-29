@@ -45,6 +45,7 @@ class UbuntuSessionService : Service() {
     private lateinit var installer: RootfsInstaller
     private var startup: Job? = null
     private var networkJob: Job? = null
+    @Volatile private var audioBridge: GuestAudioBridge? = null
     private var directory: File? = null
     private var wake: PowerManager.WakeLock? = null
     private var stopping = false
@@ -131,6 +132,7 @@ class UbuntuSessionService : Service() {
                     }
                     check(dir.mkdirs() || dir.isDirectory)
                     ensureActive()
+                    runCatching { GuestAudioBridge(dir, ::record).also { audioBridge = it; it.start() } }.onFailure { record("[Audio] ${it.message}") }
                     session.launch(session.startPlasmaArgs(1280, 720, id), File(dir, "stop.request")) { code ->
                         scope.launch {
                             if (directory == dir && !stopping) stopDesktop("Session terminée (code $code)")
@@ -174,6 +176,8 @@ class UbuntuSessionService : Service() {
         startup = null
         scope.launch {
             job?.cancelAndJoin()
+            audioBridge?.close()
+            audioBridge = null
             withContext(Dispatchers.IO) { session.stop() }
             UpdateMonitor.desktopStopped(directory)
             directory = null
@@ -187,6 +191,8 @@ class UbuntuSessionService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        audioBridge?.close()
+        audioBridge = null
         UpdateMonitor.desktopStopped(directory)
         connection = null
         wake?.let { if (it.isHeld) it.release() }

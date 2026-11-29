@@ -214,6 +214,19 @@ jobs:
           cc -nostdlib -static -Wl,--build-id=none tools/diagnostics/fex-probe.S -o app/src/main/assets/compat/fex-probe-x86_64
           readelf -h app/src/main/assets/compat/fex-probe-x86_64 | grep -q 'X86-64'
           app/src/main/assets/compat/fex-probe-x86_64
+          DYNAMIC=$(mktemp -d)
+          mkdir -p "$DYNAMIC/bin" "$DYNAMIC/lib64" "$DYNAMIC/lib/x86_64-linux-gnu" "$DYNAMIC/usr/share/doc/libc6"
+          cc -O2 -Wall -Wextra -Werror tools/diagnostics/fex-dynamic-probe.c -o "$DYNAMIC/bin/dynamic-probe"
+          readelf -l "$DYNAMIC/bin/dynamic-probe" | grep -F /lib64/ld-linux-x86-64.so.2
+          cp -L /lib64/ld-linux-x86-64.so.2 "$DYNAMIC/lib64/"
+          cp -L /lib/x86_64-linux-gnu/libc.so.6 "$DYNAMIC/lib/x86_64-linux-gnu/"
+          cp /usr/share/doc/libc6/copyright "$DYNAMIC/usr/share/doc/libc6/"
+          dpkg-query -W libc6 > "$DYNAMIC/usr/share/doc/libc6/ddd-build-version"
+          printf '%s\n' 'Glibc corresponding source: https://launchpad.net/ubuntu/+source/glibc' > "$DYNAMIC/usr/share/doc/libc6/source-url"
+          "$DYNAMIC/lib64/ld-linux-x86-64.so.2" --library-path "$DYNAMIC/lib/x86_64-linux-gnu" "$DYNAMIC/bin/dynamic-probe"
+          tar -czf app/src/main/assets/compat/fex-dynamic-probe.tar.gz -C "$DYNAMIC" .
+          rm -rf "$DYNAMIC"
+          python3 -m py_compile app/src/main/assets/scripts/ddd-audio-stream.py
           bash -n app/src/main/assets/scripts/ddd-store.sh
           python3 -m py_compile app/src/main/assets/scripts/ddd-store.py
 

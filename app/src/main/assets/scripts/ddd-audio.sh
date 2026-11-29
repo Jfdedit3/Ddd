@@ -1,30 +1,61 @@
 #!/bin/bash
 set -u
-# Run guest audio services without systemd or realtime privileges.
 export PIPEWIRE_RUNTIME_DIR="$XDG_RUNTIME_DIR"
 export PULSE_RUNTIME_PATH="$XDG_RUNTIME_DIR/pulse"
-mkdir -p "$PULSE_RUNTIME_PATH" "$HOME/.config/pipewire/pipewire.conf.d"
-cat > "$HOME/.config/pipewire/pipewire.conf.d/90-ddd-no-realtime.conf" <<'EOF'
+export PULSE_SERVER="unix:$PULSE_RUNTIME_PATH/native"
+mkdir -p "$PULSE_RUNTIME_PATH" "$HOME/.config/wireplumber/wireplumber.conf.d"
+# Match DroidDeck's private-session access policy; Android disallows /proc/pid/root.
+for conf in pipewire client client-rt pipewire-pulse; do
+    mkdir -p "$HOME/.config/pipewire/$conf.conf.d"
+    cat > "$HOME/.config/pipewire/$conf.conf.d/90-ddd-no-realtime.conf" <<'EOF'
 context.properties = { module.rt = false }
+EOF
+done
+cat > "$HOME/.config/pipewire/pipewire.conf.d/91-ddd-access.conf" <<'EOF'
+context.properties = { module.access = false }
+context.modules = [
+    { name = libpipewire-module-access
+      args = { access.socket = { pipewire-0 = "unrestricted" pipewire-0-manager = "unrestricted" } }
+    }
+]
+EOF
+cat > "$HOME/.config/wireplumber/wireplumber.conf.d/91-ddd-access.conf" <<'EOF'
+access.rules = [
+    { matches = [ { pipewire.access = "unrestricted" } ]
+      actions = { update-props = { default_permissions = "all" } }
+    }
+]
 EOF
 pids=()
 cleanup(){ for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done; }
 trap cleanup EXIT
 trap 'exit 0' TERM INT
-if ! command -v pipewire >/dev/null; then echo "PipeWire unavailable"; exit 1; fi
-pipewire &
-pids+=("$!")
+for bin in pipewire wireplumber pipewire-pulse pactl parec; do
+    if ! command -v "$bin" >/dev/null; then echo "Audio dependency missing: $bin"; exit 1; fi
+done
+pipewire & pids+=("$!")
 for i in $(seq 1 40); do
     [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && break
     kill -0 "${pids[0]}" 2>/dev/null || exit 1
     sleep .25
 done
-if [ ! -S "$XDG_RUNTIME_DIR/pipewire-0" ]; then echo "PipeWire socket FAIL"; exit 1; fi
+[ -S "$XDG_RUNTIME_DIR/pipewire-0" ] || { echo "PipeWire socket FAIL"; exit 1; }
 echo "PipeWire socket PASS"
-if command -v wireplumber >/dev/null; then wireplumber & pids+=("$!"); fi
-if command -v pipewire-pulse >/dev/null; then pipewire-pulse & pids+=("$!"); fi
-sleep 2
-if command -v wpctl >/dev/null; then timeout 5 wpctl status || true; fi
-if command -v pactl >/dev/null; then timeout 5 pactl info || true; timeout 5 pactl list short sinks || true; fi
-echo "Guest audio service test only; physical Android audio output requires separate verification."
+wireplumber & pids+=("$!")
+pipewire-pulse & pids+=("$!")
+ready=0
+for i in $(seq 1 15); do
+    if timeout -k 1 2 pactl info; then ready=1; break; fi
+    sleep 1
+done
+[ "$ready" = 1 ] || { echo "Pulse protocol FAIL"; exit 1; }
+echo "Pulse protocol PASS"
+if ! timeout -k 1 8 pactl load-module module-null-sink sink_name=ddd_android sink_properties=device.description=Android rate=48000 channels=2; then
+    echo "Android virtual sink creation FAIL"; exit 1
+fi
+timeout -k 1 5 pactl set-default-sink ddd_android || exit 1
+timeout -k 1 5 pactl list short sinks || true
+timeout -k 1 5 pactl list short sources || true
+echo "Android virtual sink configured"
+python3 /usr/local/bin/ddd-audio-stream "$DDD_SESSION_DIR/audio.endpoint" & pids+=("$!")
 wait "${pids[0]}"

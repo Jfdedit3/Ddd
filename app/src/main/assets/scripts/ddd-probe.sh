@@ -32,8 +32,14 @@ if [[ -x "$prefix/bin/FEX" ]]; then
     timeout -k 2 20 ddd-runtime fex-exec "$scratch/bin/probe"
     rc=$?
     echo "fex_static_exit=$rc"
+    if tar -xzf /usr/local/lib/ddd/fex-dynamic-probe.tar.gz -C "$scratch"; then
+        timeout -k 2 30 ddd-runtime fex-exec "$scratch/bin/dynamic-probe"
+        echo "fex_dynamic_exit=$?"
+    else
+        echo "fex_dynamic_exit=archive_error"
+    fi
     rm -rf "$scratch"
-    echo "FEX static test does not validate dynamic x86 applications; full x86 rootfs and Wine/Proton workload still required."
+    echo "FEX probes are smoke tests; full x86 rootfs and Wine/Proton workload still required."
 else
     echo "FEX absent"
 fi

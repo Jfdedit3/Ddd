@@ -7,3 +7,5 @@ Version 2.2: The verified rootfs is published in ordered 1 GiB parts, each with 
 2.4 restores Breeze Dark with a neutral Ddd wallpaper (one-time migration with backup), synchronizes Android network state and DNS, runs a guest-private NetworkManager compatibility service, exports TCP/DNS/HTTPS and desktop migration diagnostics, and attempts to provision missing pinned Vulkan/FEX components. Actual device execution is not established by build tests.
 
 2.5 fixes the Qt appearance tool's premature launch, restores a local Steam launcher and application menu, starts guest PipeWire services with diagnostics, and adds a separate Vulkan logical-device/graphics queue smoke test. Android audio output and full Direct3D rendering are not claimed verified.
+
+2.6 adds authenticated loopback-only PCM playback from a private PipeWire/Pulse sink to Android AudioTrack (no microphone access), corrects guest-private PipeWire access and adds a minimal dynamically linked x86-64 libc FEX smoke test. Remaining systemd/udev/UPower/BlueZ limitations are inherent to non-root PRoot; no fake success is reported. Actual sound and dynamic FEX execution require device testing.

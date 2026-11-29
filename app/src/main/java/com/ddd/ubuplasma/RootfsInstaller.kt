@@ -533,6 +533,7 @@ class RootfsInstaller(
             "ddd-appearance.sh" to "usr/local/bin/ddd-appearance",
             "ddd-desktop-fix.sh" to "usr/local/bin/ddd-desktop-fix",
             "ddd-audio.sh" to "usr/local/bin/ddd-audio",
+            "ddd-audio-stream.py" to "usr/local/bin/ddd-audio-stream",
             "ddd-gpu.py" to "usr/local/bin/ddd-gpu",
             "shm-probe.py" to "usr/local/lib/ddd/shm-probe.py",
             "ddd-store.sh" to "usr/local/bin/ddd-store",
@@ -553,7 +554,7 @@ class RootfsInstaller(
                 FileOutputStream(layerFile).use { output -> input.copyTo(output) }
             }
         }
-        for (name in listOf("vulkan-probe", "fex-probe-x86_64")) {
+        for (name in listOf("vulkan-probe", "fex-probe-x86_64", "fex-dynamic-probe.tar.gz")) {
             val probe = File(destination, "usr/local/lib/ddd/$name")
             probe.parentFile?.mkdirs()
             context.assets.open("compat/$name").use { input ->
