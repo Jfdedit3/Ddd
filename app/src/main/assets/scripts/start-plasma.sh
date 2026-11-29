@@ -55,6 +55,24 @@ fi
 command -v kwin_x11 >/dev/null
 command -v kwriteconfig5 >/dev/null
 
+# Android is responsible for locking the physical device. The root account
+# inside PRoot has no usable PAM login; automatic KDE locking can trap users.
+for cfg in kscreenlockerrc powermanagementprofilesrc; do
+    if [ -f "$HOME/.config/$cfg" ] && [ ! -e "$HOME/.config/$cfg.ddd-idle-backup" ]; then
+        cp -p "$HOME/.config/$cfg" "$HOME/.config/$cfg.ddd-idle-backup"
+    fi
+done
+kwriteconfig5 --file kscreenlockerrc --group Daemon --key Autolock false
+kwriteconfig5 --file kscreenlockerrc --group Daemon --key LockOnResume false
+kwriteconfig5 --file kscreenlockerrc --group Daemon --key LockOnStart false
+for profile in AC Battery LowBattery; do
+    for action in DPMSControl DimDisplay SuspendSession; do
+        kwriteconfig5 --file powermanagementprofilesrc --group "$profile" --group "$action" --key idleTime --delete
+    done
+    kwriteconfig5 --file powermanagementprofilesrc --group "$profile" --group SuspendSession --key suspendType 0
+done
+echo "[Plasma] Verrouillage automatique désactivé ; Android gère la sécurité de l'écran."
+
 # Preserve the original config once; only change decoration-related keys.
 mkdir -p "$HOME/.config"
 if [ -f "$HOME/.config/kwinrc" ] && [ ! -e "$HOME/.config/kwinrc.ddd-decoration-backup" ]; then
@@ -142,6 +160,12 @@ if [ "$READY" != 1 ]; then
     exit 1
 fi
 echo "[SDL] Affichage $DISPLAY prêt."
+# Disable the virtual X server screensaver and DPMS, not Android screen sleep.
+if command -v xset >/dev/null; then
+    xset s off || true
+    xset s noblank || true
+    xset -dpms || true
+fi
 # Start KWin inside the same D-Bus session BEFORE opening Plasma applications.
 # Check an actual decorated test window, not just the WM root property.
 dbus-run-session -- bash -s <<'DDD_DESKTOP' &
