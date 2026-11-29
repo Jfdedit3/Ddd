@@ -206,6 +206,7 @@ jobs:
           bash -n app/src/main/assets/scripts/ddd-steam.sh
           bash -n app/src/main/assets/scripts/start-plasma.sh
           bash -n app/src/main/assets/scripts/ddd-appearance.sh
+          bash -n app/src/main/assets/scripts/ddd-panel.sh
           bash -n app/src/main/assets/scripts/ddd-desktop-fix.sh
           bash -n app/src/main/assets/scripts/ddd-audio.sh
           python3 -m py_compile app/src/main/assets/scripts/ddd-netmanager.py app/src/main/assets/scripts/ddd-network-probe.py

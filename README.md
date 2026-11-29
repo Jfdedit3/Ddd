@@ -9,3 +9,5 @@ Version 2.2: The verified rootfs is published in ordered 1 GiB parts, each with 
 2.5 fixes the Qt appearance tool's premature launch, restores a local Steam launcher and application menu, starts guest PipeWire services with diagnostics, and adds a separate Vulkan logical-device/graphics queue smoke test. Android audio output and full Direct3D rendering are not claimed verified.
 
 2.6 adds authenticated loopback-only PCM playback from a private PipeWire/Pulse sink to Android AudioTrack (no microphone access), corrects guest-private PipeWire access and adds a minimal dynamically linked x86-64 libc FEX smoke test. Remaining systemd/udev/UPower/BlueZ limitations are inherent to non-root PRoot; no fake success is reported. Actual sound and dynamic FEX execution require device testing.
+
+2.7 repairs the existing Plasma 6 bottom panel once, preserving widget configurations and pinned apps, using the documented widget index and fill-length API. It backs up the original panel configuration and exports panel.log. No rootfs change.

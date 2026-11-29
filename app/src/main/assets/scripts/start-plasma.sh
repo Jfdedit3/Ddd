@@ -257,7 +257,10 @@ if [ ! -e "$HOME/.config/.ddd-panel-v1" ]; then
 fi
 python3 /root/sdl-input.py "$DDD_SESSION_DIR" > "$DDD_SESSION_DIR/input.log" 2>&1 &
 input=$!
-/usr/local/bin/ddd-appearance apply >> "$DDD_SESSION_DIR/appearance.log" 2>&1 &
+(
+    /usr/local/bin/ddd-appearance apply >> "$DDD_SESSION_DIR/appearance.log" 2>&1 || true
+    /usr/local/bin/ddd-panel > "$DDD_SESSION_DIR/panel.log" 2>&1
+) &
 timeout -k 2 45 /usr/local/bin/ddd-network-probe > "$DDD_SESSION_DIR/network-probe.log" 2>&1 &
 /usr/local/bin/ddd-probe > "$DDD_SESSION_DIR/runtime-probe.log" 2>&1 &
 # Notifications requested by Android; send via the desktop's own D-Bus session.

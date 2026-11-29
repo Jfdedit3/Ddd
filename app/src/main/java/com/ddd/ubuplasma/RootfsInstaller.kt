@@ -531,6 +531,7 @@ class RootfsInstaller(
             "ddd-netmanager.py" to "usr/local/bin/ddd-netmanager",
             "ddd-network-probe.py" to "usr/local/bin/ddd-network-probe",
             "ddd-appearance.sh" to "usr/local/bin/ddd-appearance",
+            "ddd-panel.sh" to "usr/local/bin/ddd-panel",
             "ddd-desktop-fix.sh" to "usr/local/bin/ddd-desktop-fix",
             "ddd-audio.sh" to "usr/local/bin/ddd-audio",
             "ddd-audio-stream.py" to "usr/local/bin/ddd-audio-stream",
